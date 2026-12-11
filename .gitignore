@@ -11,6 +11,15 @@
 *.key
 credentials*.json
 
+# Local builds and runtime data
+__pycache__/
+.pytest_cache/
+/backend/.data/
+/android/.gradle/
+/android/.kotlin/
+/android/local.properties
+/android/**/build/
+
 # OS metadata
 .DS_Store
 Thumbs.db

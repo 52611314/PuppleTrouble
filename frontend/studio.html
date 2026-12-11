@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#151915">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; worker-src 'none'; object-src 'none'; frame-src 'none'; media-src 'self' blob:; base-uri 'none'">
+  <title>信手拈籁 · 声音工作台</title>
+  <link rel="stylesheet" href="/assets/studio.css">
+  <script type="module" src="/assets/studio.js"></script>
+</head>
+<body>
+  <aside class="sidebar" id="navigation" aria-label="工作台导航">
+    <a class="brand" href="#overview">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <span><strong>信手拈籁</strong><small>SoundsAtHand</small></span>
+    </a>
+    <nav class="rail-nav">
+      <a href="#overview" data-route><span class="glyph" aria-hidden="true">⌂</span>工作台</a>
+      <span class="rail-label">采集</span>
+      <a href="#recording" data-route><span class="glyph" aria-hidden="true">◉</span>录音与导入</a>
+      <a href="#samples" data-route><span class="glyph" aria-hidden="true">≋</span>样本编辑</a>
+      <span class="rail-label">创作</span>
+      <a href="#instruments" data-route><span class="glyph" aria-hidden="true">⊞</span>乐器与音色</a>
+      <a href="#arrangement" data-route><span class="glyph" aria-hidden="true">▤</span>编排时间线</a>
+      <a href="#mixer" data-route><span class="glyph sliders-icon" aria-hidden="true"></span>调音台</a>
+      <a href="#assistant" data-route><span class="glyph" aria-hidden="true">✧</span>创作助手</a>
+      <span class="rail-label">交付</span>
+      <a href="#projects" data-route><span class="glyph" aria-hidden="true">▣</span>工程档案</a>
+      <a href="#delivery" data-route><span class="glyph" aria-hidden="true">⇧</span>导出与发布</a>
+    </nav>
+    <a class="connection" href="/connectivity"><span class="connection-dot" aria-hidden="true"></span>联通检测<span aria-hidden="true">↗</span></a>
+  </aside>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="breadcrumb"><a href="#overview">声音工作室</a><span aria-hidden="true">/</span><span id="crumb">工作台</span></div>
+      <label class="project-field"><span>工程</span><input id="project" maxlength="40" value="杯声练习" aria-label="工程名称"></label>
+      <button class="icon-button menu-button" id="menu" aria-label="全部页面" aria-controls="navigation" aria-expanded="false" type="button">☰</button>
+      <div class="top-actions"><button id="save" type="button">保存工程</button><a class="button primary" href="#delivery"><span aria-hidden="true">⇧</span> 导出作品</a></div>
+    </header>
+
+    <main id="main">
+      <section data-page="overview" aria-labelledby="overview-title">
+        <div class="hero">
+          <div class="hero-copy">
+            <h1 id="overview-title">声音工作台</h1>
+            <p>采集生活里的声音，制作自己的配乐。</p>
+            <a class="button primary" href="#recording"><span aria-hidden="true">◉</span> 开始采集</a>
+            <a class="button hero-secondary" href="#projects">打开工程 <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+        <div class="overview-grid">
+          <div data-slot="overview-source">
+            <section class="panel source" id="source-panel" aria-labelledby="source-title">
+              <header class="panel-head">
+                <div class="heading-icon"><span class="tile-icon" aria-hidden="true">≋</span><div><h2 id="source-title">原声与录音</h2><p id="asset">正在载入示例音频</p></div></div>
+                <button class="small" id="demo" type="button">载入示例</button>
+              </header>
+              <div class="wave-display">
+                <div class="wave-label"><span><i></i> MONO · WAVEFORM</span><span id="wave-selection">未选择片段</span></div>
+                <canvas id="wave" width="860" height="180" aria-label="原声波形，拖动选区或使用下方的输入框"></canvas>
+                <div class="wave-times" id="wave-times" aria-hidden="true"></div>
+              </div>
+              <div class="audio-toolbar">
+                <button class="record-button" id="record" type="button"><span class="rec-dot" aria-hidden="true"></span><span id="record-label">开始录音</span></button>
+                <span class="timecode" id="record-time">00:00</span>
+                <button class="small" id="listen" type="button">▷ 试听原声</button>
+                <label class="button small file-label" for="file">导入音频</label><input id="file" type="file" accept="audio/*" class="file-input">
+              </div>
+              <div class="selection">
+                <label>起点 <input id="start" type="number" min="0" step="0.01" aria-label="起点（秒）"> s</label>
+                <label>终点 <input id="end" type="number" min="0.01" step="0.01" aria-label="终点（秒）"> s</label>
+                <button class="small ghost" id="preview" type="button">试听选区</button>
+              </div>
+            </section>
+          </div>
+          <aside class="panel project-summary" aria-labelledby="summary-title">
+            <header class="panel-head">
+              <div class="heading-icon"><span class="tile-icon" aria-hidden="true">▤</span><div><h2 id="summary-title">当前工程</h2><p id="summary-name">杯声练习</p></div></div>
+            </header>
+            <dl class="overview-stats">
+              <div><dt>速度</dt><dd><span id="summary-tempo">64</span> <small>BPM</small></dd></div>
+              <div><dt>小节</dt><dd>04</dd></div>
+              <div><dt>轨道</dt><dd>02</dd></div>
+            </dl>
+            <nav class="shortcut-list" aria-label="工程操作">
+              <a href="#samples"><span class="shortcut-icon" aria-hidden="true">≋</span>剪选与确认<span aria-hidden="true">›</span></a>
+              <a href="#instruments"><span class="shortcut-icon" aria-hidden="true">⊞</span>演奏鼓垫<span aria-hidden="true">›</span></a>
+              <a href="#mixer"><span class="shortcut-icon" aria-hidden="true">◫</span>调节轨道<span aria-hidden="true">›</span></a>
+            </nav>
+          </aside>
+        </div>
+        <div data-slot="overview-timeline">
+          <section class="panel timeline" id="timeline-panel" aria-labelledby="timeline-title">
+            <header class="panel-head">
+              <div class="heading-icon"><span class="tile-icon" aria-hidden="true">▤</span><div><h2 id="timeline-title">编排时间线</h2><p>4 小节 · 4/4 拍</p></div></div>
+              <button class="small primary" id="play" type="button">播放时间线</button>
+            </header>
+            <div class="transport">
+              <label class="tempo">速度 <input id="bpm" type="number" min="40" max="160" value="64" aria-label="速度（BPM）"> BPM</label>
+              <label class="switch-label"><input type="checkbox" data-preview="循环播放"> 循环</label>
+              <button class="small" id="arrange" type="button">套用示例编排</button>
+              <button class="small ghost" data-mock="添加轨道" type="button">＋ 添加轨道</button>
+            </div>
+            <div class="sequencer">
+              <div class="ruler" aria-hidden="true"><span>轨道 / 小节</span><div><b>01</b><b>02</b><b>03</b><b>04</b></div></div>
+              <div id="tracks"></div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section data-page="recording" aria-labelledby="recording-title" hidden>
+        <header class="page-head"><div><h1 id="recording-title">录音与导入</h1><p>录下敲击、摩擦或环境声，也可以打开已有音频。</p></div><a class="button primary" href="#samples">去编辑样本 <span aria-hidden="true">→</span></a></header>
+        <div class="detail-grid"><div data-slot="recording-source"></div>
+          <aside class="panel">
+            <header class="panel-head"><div><h2>输入设置</h2><p>录音参数与素材信息</p></div></header>
+            <div class="form-stack">
+              <label>输入设备<select id="input-device"><option>系统默认麦克风</option><option>外接音频接口</option></select></label>
+              <label>输入增益 <span class="range-line"><input type="range" min="-12" max="12" value="0" data-unit=" dB" data-preview="输入增益"><output>0 dB</output></span></label>
+              <label class="switch-label"><input type="checkbox" data-preview="输入监听"> 输入监听</label>
+              <label class="switch-label"><input type="checkbox" data-preview="录音倒计时"> 录音前倒数三拍</label>
+            </div>
+            <dl class="facts"><div><dt>时长上限</dt><dd>录音 30 秒 / 导入 60 秒</dd></div><div><dt>音频格式</dt><dd>WAV、MP3 或设备支持的格式</dd></div><div><dt>保存位置</dt><dd>当前设备</dd></div></dl>
+          </aside>
+        </div>
+      </section>
+
+      <section data-page="samples" aria-labelledby="samples-title" hidden>
+        <header class="page-head"><div><h1 id="samples-title">样本编辑</h1><p>在波形上选段，试听边界，确认后再分配给乐器。</p></div><a class="button primary" href="#instruments">去乐器页 <span aria-hidden="true">→</span></a></header>
+        <div class="detail-grid">
+          <div class="stack">
+            <div data-slot="samples-source"></div>
+            <section class="panel">
+              <header class="panel-head"><div><h2>分析与复核</h2><p>检查相似敲法、叠击和尾音，手动选段随时可用。</p></div><span class="tag">示例诊断</span></header>
+              <div class="review-list"><div><span class="tag accent">分组建议</span><p>轻敲与重敲分开试听</p></div><div><span class="tag amber">待复核</span><p>相邻敲击需确认边界</p></div></div>
+              <button class="small" data-dialog="analysis" type="button">选择分析范围</button>
+            </section>
+          </div>
+          <section class="panel candidates" aria-labelledby="candidate-title">
+            <header class="panel-head"><div><h2 id="candidate-title">候选片段</h2><p>点击片段可定位原声</p></div><button class="small" id="analyze" type="button">生成示例候选</button></header>
+            <div id="candidates" class="candidate-list"></div>
+            <div class="actions"><button class="small primary" id="add" type="button">确认选区</button><button class="small" id="add-segment" type="button">＋ 新增片段</button><button class="small" id="split" type="button">拆分</button><button class="small" id="merge" type="button">合并下一段</button></div>
+          </section>
+        </div>
+      </section>
+
+      <section data-page="instruments" aria-labelledby="instruments-title" hidden>
+        <header class="page-head"><div><h1 id="instruments-title">乐器与音色</h1><p>把片段变成可演奏的声音，也可以从基础音色中选伴奏。</p></div><a class="button primary" href="#arrangement">去时间线 <span aria-hidden="true">→</span></a></header>
+        <div class="subnav" role="group" aria-label="乐器类型">
+          <button type="button" data-tab="pads-view" aria-pressed="true">鼓垫</button><button type="button" data-tab="keys-view" aria-pressed="false">采样键盘</button><button type="button" data-tab="library-view" aria-pressed="false">基础音色</button><button type="button" data-tab="texture-view" aria-pressed="false">环境纹理</button>
+        </div>
+        <div id="pads-view" class="detail-grid">
+          <section class="panel pads" aria-labelledby="pad-title">
+            <header class="panel-head"><div><h2 id="pad-title">演奏鼓垫</h2><p>用当前选区分配采样，跟随节拍拍入时间线。</p></div><button class="small primary" id="take" type="button" aria-pressed="false">录入鼓垫演奏</button></header>
+            <div class="pad-stage"><div id="pads" class="pad-grid"></div>
+              <div class="pad-grid"><button class="empty-pad" data-mock="建立鼓垫 C" type="button"><strong>C</strong><span>＋ 分配采样</span></button><button class="empty-pad" data-mock="建立鼓垫 D" type="button"><strong>D</strong><span>＋ 分配采样</span></button></div>
+            </div>
+          </section>
+          <aside class="panel">
+            <header class="panel-head"><div><h2>音色编辑</h2><p>原声、滤波与包络</p></div></header>
+            <div class="form-stack">
+              <label>目标键位<select><option>A · 原声鼓垫</option><option>B · 原声鼓垫</option></select></label>
+              <label>音量 <span class="range-line"><input type="range" min="-24" max="12" value="0" data-unit=" dB" data-preview="采样音量"><output>0 dB</output></span></label>
+              <label>低通滤波 <span class="range-line"><input type="range" min="200" max="12000" step="100" value="8000" data-unit=" Hz" data-preview="低通滤波"><output>8000 Hz</output></span></label>
+              <label>释放 <span class="range-line"><input type="range" min="10" max="900" step="10" value="240" data-unit=" ms" data-preview="音量包络"><output>240 ms</output></span></label>
+              <div class="actions"><a class="button small" href="#samples">查看来源</a><button class="small primary" data-mock="应用音色处理" type="button">应用处理</button></div>
+            </div>
+          </aside>
+        </div>
+        <div id="keys-view" class="detail-grid" hidden>
+          <section class="panel">
+            <header class="panel-head"><div><h2>采样键盘</h2><p>保留原声基准音，试听有限音域内的相邻键位。</p></div><span class="tag">C4–B4</span></header>
+            <div class="keyboard" id="keyboard" role="group" aria-label="一组八度采样键盘"></div>
+            <div class="actions"><a class="button small" href="#samples">查看原声选区</a><button class="small" data-mock="原声与移调对比" type="button">对比原声 / 移调</button></div>
+          </section>
+          <aside class="panel">
+            <header class="panel-head"><div><h2>音高映射</h2><p>确认可用音域后保存为键盘音色</p></div></header>
+            <div class="form-stack"><label>基准音<select><option>C4</option><option>D4</option><option>E4</option><option>G4</option></select></label><label>音域范围<select><option>上下 3 个半音</option><option>上下 5 个半音</option></select></label><button class="primary" data-mock="保存采样键盘" type="button">保存采样键盘</button></div>
+          </aside>
+        </div>
+        <section id="library-view" class="panel" hidden>
+          <header class="panel-head"><div><h2>基础音色库</h2><p>按家族挑选鼓组、和声、贝斯或旋律音色。</p></div><label class="filter-label">查找音色 <input type="search" id="tone-search" placeholder="例如 贝斯"></label></header>
+          <div class="tone-grid" id="tone-library"></div>
+          <p class="empty-state" id="tones-empty" hidden>没有找到匹配的音色。</p>
+        </section>
+        <div id="texture-view" class="detail-grid" hidden>
+          <section class="panel">
+            <header class="panel-head"><div><h2>环境声纹理</h2><p>左右调疏密，上下调明暗。</p></div><span class="tag">雨声示例</span></header>
+            <div class="texture-wrap"><canvas id="texture-pad" width="680" height="380" aria-label="纹理控制板，也可用下方的疏密与明暗滑杆"></canvas><div class="texture-axes"><span>稀疏</span><span>密集</span></div></div>
+            <div class="actions"><button class="small" data-mock="循环试听" type="button">▷ 试听循环</button><button class="small primary" data-mock="记录纹理手势" type="button">◉ 记录手势</button></div>
+          </section>
+          <aside class="panel">
+            <header class="panel-head"><div><h2>循环与颗粒</h2><p>参数可预览，声音处理正在调试。</p></div></header>
+            <div class="form-stack"><label>循环区间<span class="split-fields"><input type="number" min="0" value="1.2" step=".1" aria-label="循环起点秒"><input type="number" min="0" value="6.8" step=".1" aria-label="循环终点秒"></span></label><label>密度 <span class="range-line"><input id="texture-density" type="range" min="0" max="100" value="58"><output>58%</output></span></label><label>亮度 <span class="range-line"><input id="texture-brightness" type="range" min="0" max="100" value="65"><output>65%</output></span></label><label>交叉淡化 <span class="range-line"><input type="range" min="20" max="600" step="10" value="180" data-unit=" ms" data-preview="交叉淡化"><output>180 ms</output></span></label><button class="primary" data-mock="加入纹理轨" type="button">加入纹理轨</button></div>
+          </aside>
+        </div>
+      </section>
+
+      <section data-page="arrangement" aria-labelledby="arrangement-title" hidden>
+        <header class="page-head"><div><h1 id="arrangement-title">编排时间线</h1><p>编辑四小节的节拍，把录音片段和伴奏排成一段作品。</p></div><a class="button primary" href="#mixer">去调音台 <span aria-hidden="true">→</span></a></header>
+        <div class="stack">
+          <div data-slot="arrangement-timeline"></div>
+          <section class="panel">
+            <header class="panel-head"><div><h2>钢琴卷帘</h2><p>点亮音符查看编辑效果。</p></div><button class="small" type="button" data-mock="写入旋律轨">写入旋律轨</button></header>
+            <div class="piano-roll" id="piano-roll" aria-label="旋律示例编辑"></div>
+          </section>
+        </div>
+      </section>
+
+      <section data-page="mixer" aria-labelledby="mixer-title" hidden>
+        <header class="page-head"><div><h1 id="mixer-title">调音台</h1><p>调整原声和伴奏的音量，预览处理链的设置。</p></div><button class="primary" id="mix-preview" type="button">▷ 试听当前混音</button></header>
+        <div class="detail-grid mixer-grid">
+          <section class="panel"><header class="panel-head"><div><h2>轨道混音</h2><p>音量和静音会更新下一次试听与导出。</p></div><span class="tag">2 轨</span></header><div class="channels" id="channels"></div></section>
+          <aside class="panel">
+            <header class="panel-head"><div><h2>主输出处理</h2><p>三段均衡</p></div><button class="small" data-mock="应用主输出处理" type="button">应用</button></header>
+            <canvas class="eq" id="eq" width="400" height="172" aria-label="均衡曲线预览"></canvas>
+            <div class="form-stack eq-fields">
+              <label>低频 <span class="range-line"><input type="range" min="-12" max="12" value="-2" data-eq data-unit=" dB" data-preview="主输出均衡"><output>-2 dB</output></span></label>
+              <label>中频 <span class="range-line"><input type="range" min="-12" max="12" value="3" data-eq data-unit=" dB" data-preview="主输出均衡"><output>3 dB</output></span></label>
+              <label>高频 <span class="range-line"><input type="range" min="-12" max="12" value="1" data-eq data-unit=" dB" data-preview="主输出均衡"><output>1 dB</output></span></label>
+              <label class="switch-label"><input type="checkbox" data-preview="主输出限幅"> 限幅器</label>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section data-page="assistant" aria-labelledby="assistant-title" hidden>
+        <header class="page-head"><div><h1 id="assistant-title">创作助手</h1><p>从节拍、哼唱或中文描述出发，预览编配草案。</p></div><a class="button" href="#arrangement">返回时间线</a></header>
+        <div class="detail-grid">
+          <div class="stack">
+            <section class="panel">
+              <header class="panel-head"><div><h2>记录音乐动机</h2><p>点出节奏，或用哼唱描述旋律。</p></div></header>
+              <div class="subnav compact" role="group" aria-label="动机输入方式"><button data-tab="tap-view" aria-pressed="true" type="button">点拍</button><button data-tab="hum-view" aria-pressed="false" type="button">哼唱</button></div>
+              <div id="tap-view" class="motif"><button class="tap-button" id="tap-beat" type="button">点拍</button><div><strong id="tap-count">0 拍</strong><p class="muted">连续点按记录拍点</p><button class="small ghost" id="tap-reset" type="button">清空</button></div></div>
+              <div id="hum-view" class="motif" hidden><button class="tap-button" data-mock="录制哼唱" type="button">◉ 哼唱</button><div><strong>00:00</strong><p class="muted">选一段单人短句作为旋律</p><button class="small ghost" data-mock="转写旋律" type="button">转写为音符</button></div></div>
+            </section>
+            <section class="panel">
+              <header class="panel-head"><div><h2>描述编排</h2><p>选择轨道和小节，让改动集中在指定位置。</p></div></header>
+              <div class="form-stack"><label>创作意图<textarea rows="3" maxlength="300" placeholder="例如：杯声保留原节奏，伴奏从第 3 小节开始渐强"></textarea></label><div class="split-fields"><label>目标轨道<select><option>全部轨道</option><option>原声鼓垫</option><option>基础伴奏</option></select></label><label>小节范围<select><option>第 1–4 小节</option><option>第 1–2 小节</option><option>第 3–4 小节</option></select></label></div><button class="primary" data-mock="生成编排草案" type="button">✧ 生成两套草案</button></div>
+            </section>
+          </div>
+          <aside class="panel">
+            <header class="panel-head"><div><h2>编排草案</h2><p>试听后可选择要采纳的片段。</p></div><span class="tag">示例</span></header>
+            <div class="draft-card"><strong>轻敲开场</strong><p>原声在首拍，伴奏留出旁白空间。</p><div class="actions"><button class="small" type="button" data-mock="试听轻敲开场">▷ 试听</button><button class="small" type="button" data-mock="采纳轻敲开场">选择片段</button></div></div>
+            <div class="draft-card"><strong>逐步叠加</strong><p>第三小节增加伴奏，末拍保留尾音。</p><div class="actions"><button class="small" type="button" data-mock="试听逐步叠加">▷ 试听</button><button class="small" type="button" data-mock="采纳逐步叠加">选择片段</button></div></div>
+          </aside>
+        </div>
+      </section>
+
+      <section data-page="projects" aria-labelledby="projects-title" hidden>
+        <header class="page-head"><div><h1 id="projects-title">工程档案</h1><p>保存当前工程快照，或者重开以前的版本。</p></div><button class="primary" type="button" data-action="save">保存当前工程</button></header>
+        <div class="detail-grid">
+          <section class="panel">
+            <header class="panel-head"><div><h2>保存记录</h2><p>记录包含原声、键位与轨道编辑。</p></div><span class="tag">当前设备</span></header>
+            <p class="empty-state" id="project-empty">还没有保存记录。先保存当前工程，即可重开这一版。</p>
+            <div class="version-list" id="version-list"></div>
+            <div class="actions version-actions"><label>选择版本 <select id="versions"><option value="">最近保存</option></select></label><button id="restore" type="button">重开工程</button></div>
+          </section>
+          <aside class="panel">
+            <header class="panel-head"><div><h2>素材清单</h2><p>查看当前工程使用的原声。</p></div></header>
+            <div class="media-line"><span class="tile-icon" aria-hidden="true">≋</span><div><strong id="archive-asset">合成杯声示例.wav</strong><p>原始音频</p></div></div>
+            <div class="actions"><a class="button small" href="#samples">查看片段</a><button class="small" data-mock="导入可携带工程" type="button">导入工程包</button></div>
+          </aside>
+        </div>
+      </section>
+
+      <section data-page="delivery" aria-labelledby="delivery-title" hidden>
+        <header class="page-head"><div><h1 id="delivery-title">导出与发布</h1><p>确认输出格式和尾音后，把作品保存为音频。</p></div><a class="button" href="#projects">查看工程档案</a></header>
+        <div class="detail-grid">
+          <div class="stack">
+            <section class="panel">
+              <header class="panel-head"><div><h2>音频导出</h2><p id="export-file">杯声练习.wav</p></div><span class="tag accent">WAV</span></header>
+              <div class="export-specs"><div><span>采样率</span><strong>44.1 kHz</strong></div><div><span>位深</span><strong>16 bit PCM</strong></div><div><span>声道</span><strong>单声道</strong></div></div>
+              <div class="form-stack"><label class="switch-label"><input id="tail" type="checkbox" checked> 保留末拍的自然尾音</label><div class="actions"><button class="small" id="preview-tail" type="button">▷ 试听结尾</button><button class="primary" id="export" type="button">⇧ 导出 WAV</button></div></div>
+            </section>
+            <section class="panel">
+              <header class="panel-head"><div><h2>作品说明</h2><p>记录作品名称、用途及素材来源。</p></div></header>
+              <div class="form-stack"><label>简介<textarea rows="4" maxlength="500" placeholder="为课堂展示制作的杯声片头…"></textarea></label><div class="actions"><button class="small" type="button" data-mock="生成作品文案">✧ 生成简介草案</button><button class="small" type="button" data-mock="导出作品说明">导出说明</button></div></div>
+            </section>
+          </div>
+          <aside class="panel">
+            <header class="panel-head"><div><h2>交付清单</h2><p>工程、原声与混音来源</p></div></header>
+            <dl class="facts"><div><dt>导出轨道</dt><dd>原声鼓垫、基础伴奏</dd></div><div><dt>原始素材</dt><dd id="delivery-asset">合成杯声示例.wav</dd></div><div><dt>工程版本</dt><dd id="delivery-version">当前编辑状态</dd></div></dl>
+            <button class="small" data-mock="导出可携带工程" type="button">导出工程包</button>
+          </aside>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <nav class="mobile-nav" aria-label="常用页面">
+    <a href="#overview" data-route><span aria-hidden="true">⌂</span>工作台</a><a href="#recording" data-route><span aria-hidden="true">◉</span>录音</a><a href="#instruments" data-route><span aria-hidden="true">⊞</span>乐器</a><a href="#arrangement" data-route><span aria-hidden="true">▤</span>编排</a><button id="more" type="button" aria-controls="navigation" aria-expanded="false"><span aria-hidden="true">···</span>更多</button>
+  </nav>
+  <button class="scrim" id="scrim" type="button" aria-label="关闭导航" hidden></button>
+  <p class="status" id="status" role="status" aria-live="polite">正在准备示例素材…</p>
+  <dialog id="analysis-dialog" aria-labelledby="analysis-title">
+    <form method="dialog">
+      <header class="panel-head"><div><h2 id="analysis-title">选择分析范围</h2><p>候选由你确认后才进入工程。</p></div><button class="icon-button" aria-label="关闭" value="cancel">×</button></header>
+      <div class="form-stack"><label>范围<select><option>当前选区</option><option>整段原声</option></select></label><label class="switch-label"><input type="checkbox"> 同意将选定范围用于云端候选分析</label><div class="actions"><button value="cancel">取消</button><button type="button" class="primary" data-mock="云端候选分析">开始分析</button></div></div>
+    </form>
+  </dialog>
+  <dialog id="mock-dialog" aria-labelledby="mock-title">
+    <form method="dialog"><header class="panel-head"><div><h2 id="mock-title">功能预览</h2><p>该功能正在调试。</p></div><button class="icon-button" value="close" aria-label="关闭">×</button></header><div class="actions"><button class="primary" value="close">知道了</button></div></form>
+  </dialog>
+</body>
+</html>

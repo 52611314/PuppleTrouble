@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>信手拈籁 · 联通检测</title>
+  <link rel="stylesheet" href="/assets/studio.css">
+  <style>
+    main { width: min(100% - 2rem, 46rem); margin: clamp(2rem, 7vw, 5rem) auto; }
+    main > a { margin-bottom: 1.15rem; }
+    main > p { margin: .55rem 0 1.1rem; color: var(--muted); }
+    .panel + .panel { margin-top: 1rem; }
+    label { display: block; color: var(--muted); margin-bottom: .55rem; }
+    input { flex: 1 1 14rem; }
+    #status { min-height: 1.5em; margin: .85rem 0 0; color: var(--accent); }
+    #status[data-error="true"] { color: var(--red); }
+    ul { list-style: none; margin: .75rem 0 0; padding: 0; }
+    li { padding: .75rem 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+    small { display: block; color: var(--muted); margin-bottom: .2rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="button small" href="/">← 返回工作台</a>
+    <h1>联通检测</h1>
+    <p>写入一条记录，在 Android 或浏览器刷新后查看。</p>
+    <section class="panel" aria-label="写入记录">
+      <form id="probe-form">
+        <label for="message">联调记录</label>
+        <div class="actions">
+          <input id="message" name="message" maxlength="120" required value="来自浏览器的联调记录">
+          <button id="save" class="primary" type="submit">写入数据库</button>
+          <button id="refresh" type="button">刷新</button>
+        </div>
+      </form>
+      <p id="status" role="status" aria-live="polite">正在连接后端…</p>
+    </section>
+    <section class="panel" aria-labelledby="records-heading">
+      <h2 id="records-heading">最近记录</h2>
+      <ul id="records"></ul>
+    </section>
+  </main>
+  <script>
+    const form = document.querySelector('#probe-form');
+    const message = document.querySelector('#message');
+    const saveButton = document.querySelector('#save');
+    const refreshButton = document.querySelector('#refresh');
+    const status = document.querySelector('#status');
+    const records = document.querySelector('#records');
+
+    function showStatus(text, error = false) {
+      status.textContent = text;
+      status.dataset.error = error;
+    }
+
+    async function request(path, options = {}) {
+      const response = await fetch(path, { ...options, signal: AbortSignal.timeout(6000), cache: 'no-store' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    }
+
+    function render(items) {
+      records.replaceChildren();
+      if (items.length === 0) {
+        const empty = document.createElement('li');
+        empty.textContent = '还没有记录';
+        records.appendChild(empty);
+      }
+      for (const item of items) {
+        const row = document.createElement('li');
+        const details = document.createElement('small');
+        const source = item.source === 'android' ? 'Android' : '浏览器';
+        details.textContent = `#${item.id} · ${source} · ${new Date(item.created_at).toLocaleString('zh-CN')}`;
+        row.append(details, document.createTextNode(item.message));
+        records.appendChild(row);
+      }
+    }
+
+    async function sync(text) {
+      saveButton.disabled = refreshButton.disabled = true;
+      showStatus(text === undefined ? '正在读取…' : '正在写入…');
+      let saved;
+      try {
+        if (text !== undefined) {
+          saved = await request('/api/v1/probes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ source: 'web', message: text })
+          });
+        }
+        render(await request('/api/v1/probes'));
+        showStatus(saved ? `已写入并读回记录 #${saved.id}` : '已连接后端，数据库读取成功');
+      } catch (error) {
+        showStatus(saved ? `记录 #${saved.id} 已写入，请刷新列表` : `操作失败，请确认后端服务已启动后刷新（${error.message}）`, true);
+      } finally {
+        saveButton.disabled = refreshButton.disabled = false;
+      }
+    }
+
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const text = message.value.trim();
+      if (text) sync(text);
+      else showStatus('请输入记录内容', true);
+    });
+    refreshButton.addEventListener('click', () => sync());
+    sync();
+  </script>
+</body>
+</html>

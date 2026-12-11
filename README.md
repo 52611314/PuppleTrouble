@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-项目处于目录与设计框架阶段。以下工程目录预留给后续开发，目前仅有说明文档和空目录占位文件。
+Beta 提供网页和 Android 声音工作台。录音、波形选段、鼓垫演奏、两轨编排与混音、工程版本和 WAV 导出可本地使用。采样键盘、音色库、环境纹理、创作助手和工程包提供页面与操作反馈。
 
 ## 项目结构
 
@@ -12,6 +12,8 @@
 PuppleTrouble/
 ├── README.md
 ├── .gitignore
+├── dev.py                       # 打开前后端并构建、安装、启动 Android 模拟器
+├── frontend/                    # 网页和 Android 共用的声音工作台与联通检测
 ├── android/
 │   └── app/src/
 │       ├── main/kotlin/          # Compose 交互、工程状态、Room、JNI 调用
@@ -19,7 +21,8 @@ PuppleTrouble/
 │       └── androidTest/         # 真机与 Android 集成测试
 ├── backend/
 │   ├── app/
-│   │   ├── api/                 # FastAPI 入口与数据校验
+│   │   ├── main.py              # 页面入口、联调 API 和 SQLite
+│   │   ├── api/                 # 后续分析接口预留
 │   │   ├── workers/             # 异步任务运行与恢复
 │   │   └── modules/
 │   │       ├── audio_analysis/  # 声音分析与预训练模型推理
@@ -43,6 +46,7 @@ PuppleTrouble/
 
 ## 开发入口
 
+- [本机启动和 Android 模拟器](docs/环境配置说明.md#5-本地联调windows)
 - [文档索引](docs/README.md)
 - [开发计划](docs/开发计划.md)
 - [技术栈说明](docs/技术栈说明.md)
