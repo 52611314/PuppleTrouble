@@ -20,6 +20,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +62,8 @@ class StudioActivity : ComponentActivity() {
                         stream != null
                     } catch (_: Exception) { false }
                 }
-                exportStatus(if (saved) "WAV 已保存" else "无法写入 WAV，请选择其他位置", !saved)
+                if (saved) exportStatus("WAV 已保存", tone = "success")
+                else exportStatus("无法写入 WAV，请选择其他位置", error = true)
             }
         }
     }
@@ -69,8 +71,13 @@ class StudioActivity : ComponentActivity() {
     @Suppress("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val background = Color.rgb(244, 241, 250)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
         webView = WebView(this).apply {
-            setBackgroundColor(Color.rgb(21, 24, 21))
+            setBackgroundColor(background)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
@@ -94,11 +101,10 @@ class StudioActivity : ComponentActivity() {
                         "/assets/studio.js" -> "studio.js" to "text/javascript"
                         "/assets/studio-ui.js" -> "studio-ui.js" to "text/javascript"
                         "/assets/audio.js" -> "audio.js" to "text/javascript"
-                        "/assets/studio-hero.webp" -> "studio-hero.webp" to "image/webp"
+                        "/assets/material-symbols-rounded.woff2" -> "material-symbols-rounded.woff2" to "font/woff2"
                         else -> return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(byteArrayOf()))
                     }
-                    val encoding = if (asset.second.startsWith("text/")) "UTF-8" else null
-                    return WebResourceResponse(asset.second, encoding, context.assets.open(asset.first))
+                    return WebResourceResponse(asset.second, "UTF-8", context.assets.open(asset.first))
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -127,7 +133,7 @@ class StudioActivity : ComponentActivity() {
             }
         }
         val frame = FrameLayout(this)
-        frame.setBackgroundColor(Color.rgb(21, 24, 21))
+        frame.setBackgroundColor(background)
         frame.addView(webView, FrameLayout.LayoutParams(-1, -1))
         setContentView(frame)
         ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
@@ -161,8 +167,8 @@ class StudioActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun exportStatus(message: String, error: Boolean = false) {
-        webView.evaluateJavascript("window.studioExportStatus(${JSONObject.quote(message)}, $error)", null)
+    private fun exportStatus(message: String, error: Boolean = false, tone: String = "info") {
+        webView.evaluateJavascript("window.studioExportStatus(${JSONObject.quote(message)}, $error, ${JSONObject.quote(tone)})", null)
     }
 
     private fun allowedOrigin(uri: Uri) = uri.scheme == "https" && uri.host == studioHost && uri.port == -1

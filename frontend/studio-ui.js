@@ -12,13 +12,96 @@ const pageNames = {
 
 const $ = id => document.getElementById(id);
 const make = (tag, text = '') => Object.assign(document.createElement(tag), { textContent: text });
+const theme = getComputedStyle(document.documentElement);
+export const studioColor = name => theme.getPropertyValue(name).trim();
 
-export function bindStudioUi(status) {
+export function paintRange(input) {
+  const min = Number(input.min);
+  const max = Number(input.max || 100);
+  input.style.setProperty('--range-level', `${100 * (input.valueAsNumber - min) / (max - min)}%`);
+}
+
+function soundBurst(control, event) {
+  control.getAnimations().find(animation => animation.id === 'strike')?.cancel();
+  control.animate([
+    { scale: '1' }, { scale: '1.09 .90', offset: .24 },
+    { scale: '.96 1.06', offset: .55 }, { scale: '1.02 .98', offset: .8 }, { scale: '1' },
+  ], { id: 'strike', duration: 390, easing: 'ease-out' });
+  const bounds = control.getBoundingClientRect();
+  const x = event.detail ? event.clientX : bounds.left + bounds.width / 2;
+  const y = event.detail ? event.clientY : bounds.top + bounds.height / 2;
+  const burst = make('span');
+  burst.className = 'sound-burst';
+  burst.setAttribute('aria-hidden', 'true');
+  burst.style.left = x + 'px';
+  burst.style.top = y + 'px';
+  document.body.append(burst);
+  // A fast drum roll can retrigger the effect before the preceding beat settles.
+  const bursts = document.querySelectorAll('.sound-burst');
+  if (bursts.length > 4) bursts[0].remove();
+  for (let i = 0; i < 8; i++) {
+    const dot = make('i');
+    burst.append(dot);
+    const angle = i * Math.PI / 4;
+    const radius = i % 2 ? 39 : 55;
+    const dx = Math.cos(angle) * radius;
+    const dy = Math.sin(angle) * radius;
+    dot.animate([
+      { transform: 'scale(.4)', opacity: 0 },
+      { transform: `translate(${dx * .38}px, ${dy * .38}px) scale(1.2)`, opacity: 1, offset: .22 },
+      { transform: `translate(${dx}px, ${dy}px) scale(.38)`, opacity: 0 },
+    ], { duration: 520, fill: 'forwards', easing: 'ease-out' }).onfinish = () => {
+      dot.remove();
+      if (!burst.childElementCount) burst.remove();
+    };
+  }
+}
+
+export function bindStudioUi(status, drawWave) {
   const nav = $('navigation');
   const scrim = $('scrim');
   const menu = [$('menu'), $('more')];
+  const segmentSheet = $('segment-sheet');
+  const compact = window.matchMedia('(max-width: 850px)');
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const toggle = $('rail-toggle');
+  const rail = nav.querySelector('.rail-nav');
+  const indicator = rail.querySelector('.rail-indicator');
   let menuTrigger = null;
 
+  function setRail(collapsed) {
+    document.body.classList.toggle('compact-rail', collapsed);
+    const label = collapsed ? '展开侧栏' : '收起侧栏';
+    toggle.setAttribute('aria-label', label);
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.querySelector('.rail-hint').textContent = label;
+  }
+  try { setRail(localStorage.getItem('studio.compactRail') === 'true'); } catch { setRail(false); }
+  toggle.addEventListener('click', () => {
+    const collapsed = !document.body.classList.contains('compact-rail');
+    setRail(collapsed);
+    try { localStorage.setItem('studio.compactRail', String(collapsed)); } catch { /* Optional preference. */ }
+  });
+
+  function moveIndicator(animate = false) {
+    const link = rail.querySelector('[aria-current=page]');
+    if (!link) return;
+    const from = indicator.getBoundingClientRect().top;
+    const top = link.offsetTop + 'px';
+    if (indicator.style.top === top) return;
+    indicator.getAnimations().forEach(animation => animation.cancel());
+    indicator.style.top = top;
+    const dy = from - link.getBoundingClientRect().top;
+    if (animate && !reducedMotion.matches && dy) {
+      indicator.animate([
+        { transform: `translateY(${dy}px)` },
+        { transform: `translateY(${dy * .35}px) scale(.94, 1.26)`, offset: .4 },
+        { transform: `translateY(${-Math.sign(dy) * 4}px) scale(1.03, .92)`, offset: .76 },
+        { transform: 'none' },
+      ], { duration: 430, easing: 'cubic-bezier(.28,.6,.3,1)' });
+    }
+  }
+  new ResizeObserver(() => moveIndicator()).observe(rail);
   function setMenu(open, trigger) {
     menuTrigger = open ? trigger : menuTrigger;
     nav.dataset.open = open;
@@ -30,8 +113,24 @@ export function bindStudioUi(status) {
 
   for (const button of menu) button.addEventListener('click', () => setMenu(nav.dataset.open !== 'true', button));
   scrim.addEventListener('click', () => setMenu(false, 'restore'));
-  window.matchMedia('(min-width: 851px)').addEventListener('change', event => {
-    if (event.matches) setMenu(false);
+  function placeSegmentTools() {
+    if (!compact.matches && segmentSheet.open) segmentSheet.close();
+    movePanel('segment-tools', compact.matches ? 'segment-sheet' : 'segment-sidebar');
+  }
+
+  $('open-segments').addEventListener('click', () => {
+    $('sheet-status').hidden = true;
+    segmentSheet.showModal();
+  });
+  segmentSheet.addEventListener('click', event => {
+    if (event.target !== segmentSheet) return;
+    const bounds = segmentSheet.getBoundingClientRect();
+    if (event.clientY < bounds.top || event.clientX < bounds.left || event.clientX > bounds.right) segmentSheet.close();
+  });
+  placeSegmentTools();
+  compact.addEventListener('change', () => {
+    if (!compact.matches) setMenu(false);
+    placeSegmentTools();
   });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && nav.dataset.open === 'true') setMenu(false, 'restore');
@@ -41,15 +140,20 @@ export function bindStudioUi(status) {
     const hash = location.hash.slice(1);
     const route = Object.hasOwn(pageNames, hash) ? hash : 'overview';
     const active = document.querySelector(`[data-page="${route}"]`);
+    if (route !== 'samples' && segmentSheet.open) segmentSheet.close();
+    document.body.dataset.route = route;
     for (const page of document.querySelectorAll('[data-page]')) page.hidden = page !== active;
-    for (const link of document.querySelectorAll('[data-route]')) {
+    for (const link of document.querySelectorAll('a[data-route]')) {
       if (link.hash === `#${route}`) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
+    moveIndicator(focus);
     $('crumb').textContent = pageNames[route];
     $('more').dataset.current = !document.querySelector('.mobile-nav [aria-current="page"]');
     const sourceRoute = ['recording', 'samples'].includes(route) ? route : 'overview';
     movePanel('source-panel', `${sourceRoute}-source`);
+    $('wave').setAttribute('aria-label', route === 'samples' ? '原声波形，拖动选择片段，或使用下方的起点和终点输入框' : '原声波形');
+    drawWave();
     movePanel('timeline-panel', route === 'arrangement' ? 'arrangement-timeline' : 'overview-timeline');
     setMenu(false);
     if (focus) {
@@ -61,24 +165,57 @@ export function bindStudioUi(status) {
   }
 
   window.addEventListener('hashchange', () => showPage(true));
+  function openFrom(dialog, trigger) {
+    dialog.showModal();
+    if (reducedMotion.matches) return;
+    const button = trigger.getBoundingClientRect();
+    const panel = dialog.getBoundingClientRect();
+    const x = button.x + button.width / 2 - panel.x - panel.width / 2;
+    const y = button.y + button.height / 2 - panel.y - panel.height / 2;
+    dialog.animate([
+      { opacity: .25, transform: `translate(${x}px, ${y}px) scale(.55)`, borderRadius: '32px' },
+      { opacity: 1, transform: 'none' },
+    ], { duration: 310, easing: 'cubic-bezier(.2, 0, 0, 1)' });
+  }
+
   document.addEventListener('click', event => {
+    const struck = event.target.closest('.hit:enabled, #tap-beat, #platter:enabled, #rail-toggle');
+    if (struck && !reducedMotion.matches) soundBurst(struck, event);
     const link = event.target.closest('a[href^="#"]');
     if (link && link.hash === location.hash) setMenu(false);
     const current = event.target.closest('button');
     if (!current) return;
     if (current.dataset.tab) {
-      for (const tab of current.closest('[role=group]').querySelectorAll('[data-tab]')) {
+      const group = current.closest('[role=group]');
+      const previous = group.querySelector('[aria-pressed=true]');
+      for (const tab of group.querySelectorAll('[data-tab]')) {
         const chosen = tab === current;
         tab.setAttribute('aria-pressed', chosen);
         $(tab.dataset.tab).hidden = !chosen;
       }
+      if (previous && previous !== current && !reducedMotion.matches) {
+        const from = previous.getBoundingClientRect();
+        const to = current.getBoundingClientRect();
+        const dx = from.left + from.width / 2 - to.left - to.width / 2;
+        group.getAnimations({ subtree: true }).filter(a => a.id === 'tab-slide').forEach(a => a.cancel());
+        current.animate([
+          { transform: `translate(${dx}px, ${from.top - to.top}px) scaleX(${from.width / to.width})` },
+          { transform: `translateX(${-Math.sign(dx) * 3}px) scale(1.08, .94)`, offset: .72 },
+          { transform: 'none' },
+        ], { id: 'tab-slide', pseudoElement: '::before', duration: 350, easing: 'cubic-bezier(.22,.68,.26,1)' });
+      }
     }
-    if (current.dataset.dialog === 'analysis') $('analysis-dialog').showModal();
+    if (current.dataset.dialog === 'analysis') openFrom($('analysis-dialog'), current);
     if (current.dataset.mock) {
       $('mock-title').textContent = current.dataset.mock;
-      $('mock-dialog').showModal();
+      openFrom($('mock-dialog'), current);
     }
     if (current.dataset.action) $(current.dataset.action).click();
+  });
+
+  document.querySelectorAll('input[type="range"]').forEach(paintRange);
+  document.addEventListener('input', event => {
+    if (event.target.matches('input[type="range"]')) paintRange(event.target);
   });
 
   for (const control of document.querySelectorAll('[data-preview]')) {
@@ -189,31 +326,35 @@ function bindTexture(status) {
   const brush = canvas.getContext('2d');
   function draw() {
     const { width, height } = canvas;
-    brush.fillStyle = '#182619';
-    brush.fillRect(0, 0, width, height);
     const fade = brush.createLinearGradient(0, height, width, 0);
-    fade.addColorStop(0, '#405f4933');
-    fade.addColorStop(1, '#8da36660');
+    fade.addColorStop(0, studioColor('--selection'));
+    fade.addColorStop(.52, studioColor('--tonal'));
+    fade.addColorStop(1, studioColor('--lilac'));
     brush.fillStyle = fade;
     brush.fillRect(0, 0, width, height);
     drawGrid(brush, width, height, 10, 6);
     const x = Math.max(14, Math.min(width - 14, density.valueAsNumber / 100 * width));
     const y = Math.max(14, Math.min(height - 14, (1 - brightness.valueAsNumber / 100) * height));
-    brush.strokeStyle = '#d6ec8790';
+    brush.strokeStyle = studioColor('--violet');
+    brush.lineWidth = 1;
     brush.beginPath();
     brush.moveTo(0, y); brush.lineTo(width, y);
     brush.moveTo(x, 0); brush.lineTo(x, height);
     brush.stroke();
-    brush.fillStyle = '#d6ec87';
+    brush.fillStyle = studioColor('--selection');
     brush.beginPath();
     brush.arc(x, y, 12, 0, 2 * Math.PI);
     brush.fill();
+    brush.lineWidth = 2;
+    brush.stroke();
     for (const input of [density, brightness]) input.nextElementSibling.textContent = `${input.value}%`;
   }
   function move(event) {
     const rect = canvas.getBoundingClientRect();
     density.value = Math.round((event.clientX - rect.left) / rect.width * 100);
     brightness.value = Math.round((1 - (event.clientY - rect.top) / rect.height) * 100);
+    paintRange(density);
+    paintRange(brightness);
     draw();
   }
   canvas.addEventListener('pointerdown', event => { canvas.setPointerCapture(event.pointerId); move(event); });
@@ -231,39 +372,65 @@ function bindEq() {
   const brush = canvas.getContext('2d');
   const controls = [...document.querySelectorAll('[data-eq]')];
   function draw() {
-    const { width, height } = canvas;
-    brush.clearRect(0, 0, width, height);
-    drawGrid(brush, width, height, 8, 4);
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    if (!width || !height) return;
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    brush.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+    const left = 44, right = width - 16, top = 18, bottom = height - 27;
+    const yAt = db => top + (12 - db) / 24 * (bottom - top);
     const points = controls.map((input, index) => ({
-      x: width * (.17 + index * .33),
-      y: height / 2 - input.valueAsNumber * height / 32,
+      x: left + (right - left) * (1 + index * 2) / 6,
+      y: yAt(input.valueAsNumber),
     }));
+    brush.font = '11px system-ui';
+    brush.fillStyle = studioColor('--muted');
+    brush.lineWidth = 1;
+    for (const db of [12, 6, 0, -6, -12]) {
+      const y = yAt(db);
+      brush.strokeStyle = db === 0 ? '#b1a5c5' : '#ded8ea';
+      brush.beginPath();
+      brush.moveTo(left, y); brush.lineTo(right, y); brush.stroke();
+      brush.textAlign = 'right';
+      brush.fillText(db + ' dB', left - 6, y + 4);
+    }
+    points.forEach(({x}, index) => {
+      brush.strokeStyle = '#ded8ea';
+      brush.beginPath();
+      brush.moveTo(x, top); brush.lineTo(x, bottom); brush.stroke();
+      brush.textAlign = 'center';
+      brush.fillText(['低频', '中频', '高频'][index], x, bottom + 17);
+    });
     brush.lineWidth = 2;
-    brush.strokeStyle = '#c9e28b';
+    brush.strokeStyle = studioColor('--violet');
     brush.beginPath();
-    brush.moveTo(0, points[0].y);
+    brush.moveTo(left, points[0].y);
+    brush.lineTo(points[0].x, points[0].y);
     for (const [index, point] of points.entries()) {
       const next = points[index + 1];
       if (!next) break;
       const middle = (point.x + next.x) / 2;
       brush.bezierCurveTo(middle, point.y, middle, next.y, next.x, next.y);
     }
-    brush.lineTo(width, points.at(-1).y);
+    brush.lineTo(right, points.at(-1).y);
     brush.stroke();
-    brush.fillStyle = '#d6ec87';
+    brush.fillStyle = studioColor('--accent');
     for (const point of points) {
       brush.beginPath();
       brush.arc(point.x, point.y, 4, 0, 2 * Math.PI);
       brush.fill();
     }
   }
+  new ResizeObserver(draw).observe(canvas);
+  window.addEventListener('resize', draw);
   for (const input of controls) input.addEventListener('input', draw);
   draw();
 }
 
 function drawGrid(brush, width, height, columns, rows) {
   brush.lineWidth = 1;
-  brush.strokeStyle = '#a4b59930';
+  brush.strokeStyle = studioColor('--control-border');
   brush.beginPath();
   for (let col = 1; col < columns; col++) {
     const x = col * width / columns;

@@ -1,16 +1,20 @@
 import { demoWav, makeWav, renderTimeline, scheduleClip } from './audio.js';
-import { bindStudioUi } from './studio-ui.js';
+import { bindStudioUi, paintRange, studioColor } from './studio-ui.js';
 
 const $ = id => document.getElementById(id);
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id, node]));
 const create = (tag, text) => Object.assign(document.createElement(tag), { textContent: text ?? '' });
 let statusTimer;
-const status = (message, error = false) => {
+const status = (message, error = false, tone = 'info') => {
   clearTimeout(statusTimer);
-  ui.status.hidden = false;
-  ui.status.textContent = message;
-  ui.status.dataset.error = error;
-  statusTimer = setTimeout(() => { ui.status.hidden = true; }, error ? 6500 : 4500);
+  const sheetStatus = ui['sheet-status'];
+  const target = ui['segment-sheet'].matches(':modal') && !document.querySelector('#analysis-dialog:modal, #mock-dialog:modal') ? sheetStatus : ui.status;
+  const other = target === sheetStatus ? ui.status : sheetStatus;
+  other.hidden = true;
+  target.hidden = false;
+  target.textContent = message;
+  target.dataset.tone = error ? 'error' : tone;
+  statusTimer = setTimeout(() => { target.hidden = true; }, error ? 6500 : 4500);
 };
 window.studioExportStatus = status;
 const sequence = (...beats) => Array.from({ length: 16 }, (_, index) => beats.includes(index));
@@ -24,6 +28,8 @@ let asset = null;
 let buffer = null;
 let context = null;
 let playing = null;
+let playbackFrame = 0;
+let waveControl = null;
 let selected = -1;
 let recorder = null;
 let recordingTimer;
@@ -42,7 +48,7 @@ function toggleControls() {
   for (const id of ['file', 'demo', 'save', 'restore', 'listen', 'preview', 'analyze', 'add', 'add-segment', 'split', 'merge', 'arrange', 'play', 'export', 'mix-preview', 'preview-tail']) {
     ui[id].disabled = locked || take !== null || (!asset && !['file', 'demo', 'restore'].includes(id));
   }
-  for (const control of document.querySelectorAll('[data-action="save"]')) control.disabled = ui.save.disabled;
+  for (const control of document.querySelectorAll('[data-action]')) control.disabled = ui[control.dataset.action].disabled;
   ui.record.disabled = busy || take !== null;
   ui.take.disabled = locked || !project.pads.some(Boolean);
   ui.bpm.disabled = take !== null;
@@ -80,9 +86,13 @@ function select(index) {
 }
 
 function setRange(start, end) {
-  ui.start.value = (Math.floor(start * 100) / 100).toFixed(2);
-  ui.end.value = (Math.ceil(end * 100) / 100).toFixed(2);
+  ui.start.value = selectionTime(start, Math.floor);
+  ui.end.value = selectionTime(end, Math.ceil);
   drawWave();
+}
+
+function selectionTime(time, round) {
+  return (round(time * 100) / 100).toFixed(2);
 }
 
 function drawWave() {
@@ -91,14 +101,16 @@ function drawWave() {
   const { width, height } = canvas;
   brush.clearRect(0, 0, width, height);
   if (!buffer) return;
-  const data = buffer.getChannelData(0);
   const start = ui.start.valueAsNumber;
   const end = ui.end.valueAsNumber;
-  const valid = Number.isFinite(start) && Number.isFinite(end) && start < end;
-  const fromSelection = Math.max(0, start / buffer.duration) * width;
+  const valid = Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start < buffer.duration && start < end;
+  const showSelection = valid && document.body.dataset.route === 'samples';
+  const fromSelection = start / buffer.duration * width;
   const toSelection = Math.min(1, end / buffer.duration) * width;
   ui['wave-selection'].textContent = valid ? `${start.toFixed(2)}–${end.toFixed(2)} s` : '未选择片段';
-  brush.strokeStyle = '#344334';
+  ui['clip-name'].textContent = project.candidates[selected]?.label ?? '手动选区';
+  ui['clip-length'].textContent = valid ? `${(Math.min(buffer.duration, end) - start).toFixed(2)} 秒` : '未选择';
+  brush.strokeStyle = studioColor('--grid');
   brush.lineWidth = 1;
   brush.beginPath();
   for (let beat = 0; beat <= 8; beat++) {
@@ -111,24 +123,63 @@ function drawWave() {
     brush.lineTo(width, y);
   }
   brush.stroke();
-  if (valid) {
-    brush.fillStyle = '#9eb96830';
+  if (showSelection) {
+    brush.fillStyle = studioColor('--selection');
     brush.fillRect(fromSelection, 0, toSelection - fromSelection, height);
   }
-  for (let x = 0; x < width; x += 4) {
-    const from = Math.floor(x * data.length / width);
-    const to = Math.min(data.length, Math.floor((x + 4) * data.length / width) + 1);
+  const baseColor = studioColor('--wave-ink');
+  const selectedColor = studioColor('--selection-ink');
+  brush.fillStyle = baseColor;
+  drawBars(brush, { left: 0, width, center: height / 2, height, columns: Math.floor(width / 4) },
+    { start: 0, end: buffer.duration }, showSelection ? x => x >= fromSelection && x < toSelection ? selectedColor : baseColor : null);
+  if (showSelection) {
+    brush.fillStyle = selectedColor;
+    for (const edge of [fromSelection, toSelection]) {
+      const x = Math.min(width - 2, edge);
+      brush.fillRect(x, 0, 2, height);
+      const grip = Math.max(0, Math.min(width - 11, x - 4.5));
+      brush.beginPath();
+      brush.roundRect(grip, height / 2 - 18, 11, 36, 5);
+      brush.fill();
+    }
+  }
+}
+
+function drawBars(brush, bounds, region, colorAt = null) {
+  const samples = buffer.getChannelData(0);
+  const first = Math.min(samples.length - 1, Math.max(0, Math.floor(region.start * buffer.sampleRate)));
+  const last = Math.max(first + 1, Math.min(samples.length, Math.ceil(region.end * buffer.sampleRate)));
+  const stride = bounds.width / bounds.columns;
+  for (let column = 0; column < bounds.columns; column++) {
+    const start = first + Math.floor(column / bounds.columns * (last - first));
+    const end = first + Math.ceil((column + 1) / bounds.columns * (last - first));
     let peak = 0;
-    for (let i = from; i < to; i += 5) peak = Math.max(peak, Math.abs(data[i]));
-    const magnitude = Math.max(2, Math.sqrt(peak) * height * .44);
-    brush.fillStyle = valid && x >= fromSelection && x <= toSelection ? '#e4edab' : '#8daa69';
-    brush.fillRect(x, height * .5 - magnitude, 2.4, magnitude * 2);
+    for (let frame = start; frame < end; frame += 5) peak = Math.max(peak, Math.abs(samples[frame]));
+    const height = Math.max(bounds.height * .018, Math.sqrt(peak) * bounds.height * .45);
+    const x = bounds.left + column * stride;
+    if (colorAt) brush.fillStyle = colorAt(x);
+    brush.fillRect(x, bounds.center - height, stride * .63, height * 2);
   }
-  if (valid) {
-    brush.fillStyle = '#bad681';
-    brush.fillRect(fromSelection, 0, 1.5, height);
-    brush.fillRect(toSelection - 1.5, 0, 1.5, height);
-  }
+}
+
+function drawIntroWave() {
+  const canvas = ui['intro-wave'];
+  const brush = canvas.getContext('2d');
+  brush.clearRect(0, 0, canvas.width, canvas.height);
+  brush.fillStyle = studioColor('--on-deep');
+  drawBars(brush, { left: 8, width: 624, center: 125, height: 142, columns: 77 }, { start: 0, end: buffer.duration });
+}
+
+function sampleWave(region, color = '--violet') {
+  const canvas = create('canvas');
+  canvas.className = 'mini-wave';
+  canvas.width = 112;
+  canvas.height = 38;
+  canvas.setAttribute('aria-hidden', 'true');
+  const brush = canvas.getContext('2d');
+  brush.fillStyle = studioColor(color);
+  drawBars(brush, { left: 0, width: canvas.width, center: 19, height: 38, columns: 22 }, region);
+  return canvas;
 }
 
 function generateCandidates() {
@@ -149,12 +200,15 @@ function button(text, onClick) {
 }
 
 function renderCandidates() {
+  const restoreFocus = ui.candidates.contains(document.activeElement);
   ui.candidates.replaceChildren(...project.candidates.map((region, index) => {
     const item = button('', () => select(index));
-    item.append(create('strong', region.label), create('small', `${region.start.toFixed(2)}–${region.end.toFixed(2)} s`));
+    const bounds = `${selectionTime(region.start, Math.floor)}–${selectionTime(region.end, Math.ceil)} s`;
+    item.append(sampleWave(region), create('strong', region.label), create('small', bounds));
     item.setAttribute('aria-pressed', index === selected);
     return item;
   }));
+  if (restoreFocus) ui.candidates.children[selected]?.focus({ preventScroll: true });
 }
 
 function renderPads() {
@@ -162,10 +216,18 @@ function renderPads() {
     const item = create('div');
     item.className = 'pad';
     const name = index === 0 ? 'A' : 'B';
-    const play = button('', () => action(() => playPad(index)));
+    let release;
+    const play = button('', () => {
+      play.classList.add('is-struck');
+      clearTimeout(release);
+      release = setTimeout(() => play.classList.remove('is-struck'), 145);
+      action(() => playPad(index));
+    });
     play.className = 'hit';
     play.setAttribute('aria-label', `演奏鼓垫 ${name}`);
-    play.append(create('strong', name), create('small', region ? '▷ 触发采样' : '等待采样'));
+    play.append(create('strong', name));
+    if (region) play.append(sampleWave(region, index === 0 ? '--on-deep' : '--violet-ink'));
+    play.append(create('small', region ? '▷ 触发采样' : '等待采样'));
     play.disabled = !region;
     const source = create('small', region ? `${asset.name} · ${region.start.toFixed(2)}–${region.end.toFixed(2)} 秒` : '空键位');
     const bind = button(`分配到 ${name}`, () => action(() => {
@@ -190,6 +252,7 @@ function renderTracks() {
     const name = index === 0 ? '原声鼓垫' : '基础伴奏';
     const gain = create('input');
     Object.assign(gain, { type: 'range', min: 0, max: 1, step: 0.01, value: track.gain });
+    paintRange(gain);
     gain.setAttribute('aria-label', `${name}音量`);
     gain.oninput = () => {
       track.gain = gain.valueAsNumber;
@@ -253,6 +316,7 @@ function renderChannels() {
     const slider = create('input');
     Object.assign(slider, { type: 'range', min: 0, max: 1, step: .01, value: track.gain });
     slider.setAttribute('aria-label', `${name}调音台音量`);
+    slider.setAttribute('aria-orientation', 'vertical');
     const mute = button('', () => {
       track.mute = !track.mute;
       syncChannel(index, true);
@@ -261,7 +325,10 @@ function renderChannels() {
       track.gain = slider.valueAsNumber;
       syncChannel(index, true);
     });
-    item.append(heading, meter, slider, create('output'), mute);
+    const strip = create('div');
+    strip.className = 'channel-strip';
+    strip.append(slider, meter);
+    item.append(heading, strip, create('output'), mute);
     return item;
   }));
   for (const index of project.tracks.keys()) syncChannel(index);
@@ -271,7 +338,9 @@ function syncChannel(index, updateTimeline = false) {
   const track = project.tracks[index];
   const channel = ui.channels.children[index];
   if (!channel) return;
-  channel.querySelector('input').value = track.gain;
+  const slider = channel.querySelector('input');
+  slider.value = track.gain;
+  paintRange(slider);
   channel.querySelector('output').textContent = `${Math.round(track.gain * 100)}%`;
   const mute = channel.querySelector('button');
   mute.textContent = track.mute ? '取消静音' : '静音';
@@ -279,7 +348,9 @@ function syncChannel(index, updateTimeline = false) {
   channel.querySelector('.meter').dataset.playing = !!playing && !track.mute && track.gain > 0;
   if (!updateTimeline) return;
   const controls = ui.tracks.children[index].querySelector('.controls');
-  controls.querySelector('input').value = track.gain;
+  const timelineSlider = controls.querySelector('input');
+  timelineSlider.value = track.gain;
+  paintRange(timelineSlider);
   const timelineMute = controls.querySelector('button');
   timelineMute.textContent = mute.textContent;
   timelineMute.setAttribute('aria-pressed', track.mute);
@@ -296,6 +367,8 @@ function renderProject() {
   ui.bpm.value = project.bpm;
   ui.tail.checked = project.tail;
   ui.asset.textContent = `${asset.name} · ${buffer.duration.toFixed(2)} 秒`;
+  ui['wave-channels'].textContent = buffer.numberOfChannels === 1 ? '原声 · 单声道' : '原声 · 首个声道';
+  drawIntroWave();
   ui['archive-asset'].textContent = asset.name;
   ui['delivery-asset'].textContent = asset.name;
   ui['wave-times'].replaceChildren(...[0, .25, .5, .75, 1].map(position => create('span', `${(position * buffer.duration).toFixed(1)} s`)));
@@ -333,22 +406,80 @@ function stopPlayback() {
   playing = null;
   previous.stop();
   setPlaybackLabels(false);
+  clearPlaybackMotion();
 }
 
 function setPlaybackLabels(active) {
   ui.play.textContent = active ? '停止播放' : '播放时间线';
+  ui.play.setAttribute('aria-pressed', active);
   ui['mix-preview'].textContent = active ? '停止试听' : '▷ 试听当前混音';
   for (const index of project.tracks.keys()) syncChannel(index);
 }
 
-async function preview(region) {
+function clearPlaybackMotion() {
+  cancelAnimationFrame(playbackFrame);
+  for (const cell of ui.tracks.querySelectorAll('[data-current-beat]')) delete cell.dataset.currentBeat;
+  ui['wave-playhead'].hidden = true;
+  if (waveControl) {
+    if (waveControl === ui.listen) setPlatterPlaying(false);
+    waveControl.textContent = waveControl === ui.listen ? '▷ 听整段' : '▷ 听这一段';
+    waveControl.setAttribute('aria-pressed', false);
+    if (waveControl === ui.preview) document.querySelector('[data-action="preview"]').textContent = '听这一段';
+    waveControl = null;
+  }
+}
+
+function setPlatterPlaying(active) {
+  ui.platter.setAttribute('aria-pressed', active);
+  ui.platter.title = active ? '停止试听' : '试听当前音频';
+  ui.platter.querySelector('.symbol').textContent = active ? 'close' : 'play_arrow';
+}
+
+function followWavePlayback(audio, region, control) {
+  const started = audio.currentTime;
+  waveControl = control;
+  if (control === ui.listen) setPlatterPlaying(true);
+  control.textContent = '■ 停止试听';
+  control.setAttribute('aria-pressed', true);
+  if (control === ui.preview) document.querySelector('[data-action="preview"]').textContent = '停止试听';
+  const playhead = ui['wave-playhead'];
+  playhead.hidden = false;
+  function update() {
+    const position = Math.min(region.end, region.start + audio.currentTime - started);
+    playhead.style.left = `${100 * position / buffer.duration}%`;
+    playbackFrame = requestAnimationFrame(update);
+  }
+  update();
+}
+
+function followTimelinePlayback(audio, started, bpm) {
+  let previousBeat = -1;
+  function update() {
+    const beat = Math.floor((audio.currentTime - started) * bpm / 60);
+    if (beat !== previousBeat) {
+      for (const row of ui.tracks.querySelectorAll('.steps')) {
+        const previous = row.children[previousBeat];
+        if (previous) delete previous.dataset.currentBeat;
+        const current = row.children[beat];
+        if (current) current.dataset.currentBeat = '';
+      }
+      previousBeat = beat;
+    }
+    if (beat < 16) playbackFrame = requestAnimationFrame(update);
+  }
+  update();
+}
+
+async function preview(region, control) {
   if (!region) throw new Error('先分配一段原声');
+  if (control && waveControl === control) { stopPlayback(); return; }
   const audio = audioContext();
   await audio.resume();
   stopPlayback();
   playing = scheduleClip(audio, audio.destination, buffer, region, audio.currentTime);
   setPlaybackLabels(true);
   monitorPlayback(playing);
+  if (control) followWavePlayback(audio, region, control);
 }
 
 async function playPad(index) {
@@ -404,7 +535,7 @@ async function recordTake() {
   take = { audio, started, beat, track, ticks, timer, hasHits: false };
   ui.take.textContent = '结束演奏录入';
   ui.take.setAttribute('aria-pressed', 'true');
-  status('正在录入四小节，跟随节拍点击鼓垫 A 或 B');
+  status('正在录入四小节，跟随节拍点击鼓垫 A 或 B', false, 'recording');
 }
 
 function monitorPlayback(source) {
@@ -412,6 +543,7 @@ function monitorPlayback(source) {
     if (playing !== source) return;
     playing = null;
     setPlaybackLabels(false);
+    clearPlaybackMotion();
   };
 }
 
@@ -447,7 +579,7 @@ async function record() {
     action(async () => {
       if (!chunks.length) throw new Error('录音过短，请重新录制');
       await loadAsset(new Blob(chunks, { type: mimeType }), '麦克风录音');
-      status('录音已加入工程，可以试听和选段');
+      status('录音已加入工程，可以试听和选段', false, 'success');
     });
   };
   try { recorder.start(); }
@@ -461,7 +593,7 @@ async function record() {
   }, 200);
   ui['record-label'].textContent = '停止录音';
   ui.record.setAttribute('aria-pressed', 'true');
-  status('正在录音，最长 30 秒');
+  status('正在录音，最长 30 秒', false, 'recording');
 }
 
 async function localProject(mode, query) {
@@ -543,17 +675,17 @@ function exportWav(blob, name) {
 function on(id, callback) { $(id).addEventListener('click', () => action(callback)); }
 on('record', record);
 on('take', recordTake);
-on('listen', () => preview({ start: 0, end: buffer.duration }));
-on('preview', () => preview(range()));
+on('listen', () => preview({ start: 0, end: buffer.duration }, ui.listen));
+on('preview', () => preview(range(), ui.preview));
 on('demo', async () => { await loadAsset(demoWav(), '合成杯声示例.wav'); status('已载入合成杯声'); });
-on('analyze', () => { generateCandidates(); status('已生成示例候选，可手动调整选区'); });
+on('analyze', () => { generateCandidates(); status('已生成示例候选，可手动调整选区', false, 'review'); });
 on('add', () => {
   const region = range();
   const label = selected < 0 ? `选区 ${project.candidates.length + 1}` : project.candidates[selected].label;
   if (selected < 0) selected = project.candidates.length;
   project.candidates[selected] = { ...region, label };
   select(selected);
-  status('已保存选区');
+  status('已保存选区', false, 'success');
 });
 on('add-segment', () => {
   const region = range();
@@ -587,10 +719,13 @@ async function playTimeline() {
   if (playing) { stopPlayback(); return; }
   const audio = audioContext();
   await audio.resume();
-  const rendered = await renderTimeline(buffer, captureProject());
-  playing = scheduleClip(audio, audio.destination, rendered, { start: 0, end: rendered.duration }, audio.currentTime);
+  const snapshot = captureProject();
+  const rendered = await renderTimeline(buffer, snapshot);
+  const started = audio.currentTime;
+  playing = scheduleClip(audio, audio.destination, rendered, { start: 0, end: rendered.duration }, started);
   setPlaybackLabels(true);
   monitorPlayback(playing);
+  followTimelinePlayback(audio, started, snapshot.bpm);
 }
 on('play', playTimeline);
 on('mix-preview', playTimeline);
@@ -611,12 +746,13 @@ on('export', async () => {
   const wav = makeWav(await renderTimeline(buffer, snapshot));
   const name = `${snapshot.name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')}.wav`;
   await exportWav(wav, name);
-  status(window.StudioHost ? '请选择 WAV 保存位置' : '已生成 WAV 下载');
+  if (window.StudioHost) status('请选择 WAV 保存位置');
+  else status('已生成 WAV 下载', false, 'success');
 });
 on('save', async () => {
   await localProject('save', { asset, project: captureProject() });
   await refreshVersions();
-  status('工程已保存到当前设备');
+  status('工程已保存到当前设备', false, 'success');
 });
 on('restore', async () => {
   const key = ui.versions.value ? JSON.parse(ui.versions.value) : await refreshVersions();
@@ -638,18 +774,34 @@ function wavePosition(event) {
   return Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)) * buffer.duration;
 }
 ui.wave.addEventListener('pointerdown', event => {
-  if (!buffer || busy || recorder) return;
-  pointer = wavePosition(event);
+  if (document.body.dataset.route !== 'samples') return;
+  if (!buffer || busy || recorder || pointer || event.button !== 0) return;
+  const anchor = wavePosition(event);
+  const start = ui.start.valueAsNumber;
+  const end = ui.end.valueAsNumber;
+  const tolerance = 10 * buffer.duration / ui.wave.getBoundingClientRect().width;
+  const startDistance = Math.abs(anchor - start);
+  const endDistance = Math.abs(anchor - end);
+  let edge = null;
+  if (start >= 0 && start < end && end <= Number(ui.end.max) && Math.min(startDistance, endDistance) <= tolerance) {
+    edge = startDistance <= endDistance ? 'start' : 'end';
+  }
+  pointer = { id: event.pointerId, anchor, start, end: Math.min(end, buffer.duration), edge };
   ui.wave.setPointerCapture(event.pointerId);
 });
 ui.wave.addEventListener('pointermove', event => {
-  if (pointer === null) return;
+  if (pointer?.id !== event.pointerId) return;
   const at = wavePosition(event);
-  if (Math.abs(at - pointer) >= 0.01) setRange(Math.min(pointer, at), Math.max(pointer, at));
+  if (Math.abs(at - pointer.anchor) < 0.01) return;
+  if (pointer.edge === 'start') setRange(Math.min(at, pointer.end - 0.01), pointer.end);
+  else if (pointer.edge === 'end') setRange(pointer.start, Math.max(at, pointer.start + 0.01));
+  else setRange(Math.min(pointer.anchor, at), Math.max(pointer.anchor, at));
 });
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) ui.wave.addEventListener(type, () => { pointer = null; });
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  ui.wave.addEventListener(type, event => { if (pointer?.id === event.pointerId) pointer = null; });
+}
 window.addEventListener('pagehide', () => { stopRecording(); stopPlayback(); finishTake(); });
-bindStudioUi(status);
+bindStudioUi(status, drawWave);
 action(async () => {
   await loadAsset(demoWav(), '合成杯声示例.wav');
   await refreshVersions();
