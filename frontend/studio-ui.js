@@ -60,14 +60,13 @@ function soundBurst(control, event) {
 export function bindStudioUi(status, drawWave) {
   const nav = $('navigation');
   const scrim = $('scrim');
-  const menu = [$('menu'), $('more')];
   const segmentSheet = $('segment-sheet');
   const compact = window.matchMedia('(max-width: 850px)');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const app = document.querySelector('.app');
   const toggle = $('rail-toggle');
   const rail = nav.querySelector('.rail-nav');
   const indicator = rail.querySelector('.rail-indicator');
-  let menuTrigger = null;
 
   function setRail(collapsed) {
     document.body.classList.toggle('compact-rail', collapsed);
@@ -78,6 +77,10 @@ export function bindStudioUi(status, drawWave) {
   }
   try { setRail(localStorage.getItem('studio.compactRail') === 'true'); } catch { setRail(false); }
   toggle.addEventListener('click', () => {
+    if (compact.matches) {
+      setMenu(nav.dataset.open !== 'true');
+      return;
+    }
     const collapsed = !document.body.classList.contains('compact-rail');
     setRail(collapsed);
     try { localStorage.setItem('studio.compactRail', String(collapsed)); } catch { /* Optional preference. */ }
@@ -103,16 +106,34 @@ export function bindStudioUi(status, drawWave) {
   }
   new ResizeObserver(() => moveIndicator()).observe(rail);
   function setMenu(open, trigger) {
-    menuTrigger = open ? trigger : menuTrigger;
     nav.dataset.open = open;
     scrim.hidden = !open;
-    for (const button of menu) button.setAttribute('aria-expanded', open);
-    if (open) nav.querySelector('[aria-current="page"]')?.focus();
-    if (!open && trigger === 'restore') menuTrigger?.focus();
+    app.inert = open;
+    if (compact.matches) {
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.setAttribute('aria-label', open ? '收起侧栏' : '展开侧栏');
+    }
+    document.body.classList.toggle('drawer-open', open);
+    if (open) {
+      const current = nav.querySelector('[aria-current="page"]');
+      current?.scrollIntoView({ block: 'nearest' });
+      current?.focus({ preventScroll: true });
+    }
+    if (!open && trigger === 'restore') toggle.focus({ preventScroll: true });
   }
 
-  for (const button of menu) button.addEventListener('click', () => setMenu(nav.dataset.open !== 'true', button));
+  $('drawer-close').addEventListener('click', () => setMenu(false, 'restore'));
   scrim.addEventListener('click', () => setMenu(false, 'restore'));
+  window.dismissStudioOverlay = () => {
+    const dialogs = document.querySelectorAll('dialog:modal');
+    if (dialogs.length) {
+      dialogs[dialogs.length - 1].close();
+      return true;
+    }
+    if (nav.dataset.open !== 'true') return false;
+    setMenu(false, 'restore');
+    return true;
+  };
   function placeSegmentTools() {
     if (!compact.matches && segmentSheet.open) segmentSheet.close();
     movePanel('segment-tools', compact.matches ? 'segment-sheet' : 'segment-sidebar');
@@ -129,7 +150,9 @@ export function bindStudioUi(status, drawWave) {
   });
   placeSegmentTools();
   compact.addEventListener('change', () => {
-    if (!compact.matches) setMenu(false);
+    setMenu(false);
+    if (!compact.matches) setRail(document.body.classList.contains('compact-rail'));
+    moveIndicator();
     placeSegmentTools();
   });
   document.addEventListener('keydown', event => {
@@ -149,7 +172,6 @@ export function bindStudioUi(status, drawWave) {
     }
     moveIndicator(focus);
     $('crumb').textContent = pageNames[route];
-    $('more').dataset.current = !document.querySelector('.mobile-nav [aria-current="page"]');
     const sourceRoute = ['recording', 'samples'].includes(route) ? route : 'overview';
     movePanel('source-panel', `${sourceRoute}-source`);
     $('wave').setAttribute('aria-label', route === 'samples' ? '原声波形，拖动选择片段，或使用下方的起点和终点输入框' : '原声波形');
@@ -182,7 +204,7 @@ export function bindStudioUi(status, drawWave) {
     const struck = event.target.closest('.hit:enabled, #tap-beat, #platter:enabled, #rail-toggle');
     if (struck && !reducedMotion.matches) soundBurst(struck, event);
     const link = event.target.closest('a[href^="#"]');
-    if (link && link.hash === location.hash) setMenu(false);
+    if (link && link.hash === location.hash && nav.dataset.open === 'true') setMenu(false, 'restore');
     const current = event.target.closest('button');
     if (!current) return;
     if (current.dataset.tab) {

@@ -15,6 +15,7 @@
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
       <span><strong>信手拈籁</strong><small>SoundsAtHand</small></span>
     </a>
+    <button class="icon-button drawer-close" id="drawer-close" type="button" aria-label="关闭侧栏"><span class="symbol" aria-hidden="true">close</span></button>
     <nav class="rail-nav">
       <span class="rail-indicator" aria-hidden="true"></span>
       <a href="#overview" data-route title="工作台"><span class="glyph symbol" aria-hidden="true">home</span><span class="nav-name">工作台</span></a>
@@ -42,7 +43,6 @@
     <header class="topbar">
       <div class="breadcrumb"><a href="#overview">声音工作室</a><span aria-hidden="true">/</span><span id="crumb">工作台</span></div>
       <label class="project-field"><span>工程</span><input id="project" maxlength="40" value="杯声练习" aria-label="工程名称"></label>
-      <button class="icon-button menu-button" id="menu" aria-label="全部页面" aria-controls="navigation" aria-expanded="false" type="button"><span class="symbol" aria-hidden="true">menu</span></button>
       <div class="top-actions"><button class="ghost" id="save" aria-label="保存工程" type="button"><span class="symbol" aria-hidden="true">save</span><span>保存</span></button><a class="button export-shortcut" href="#delivery"><span class="symbol" aria-hidden="true">download</span>导出作品</a></div>
     </header>
 
@@ -68,9 +68,9 @@
           <section class="home-workflow" aria-labelledby="workflow-title">
             <h2 id="workflow-title">你想做什么？</h2>
             <div class="home-options">
-              <a href="#samples"><span class="tool-art slice" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span><strong>挑一段好听的声音</strong><small>在波形上试听和裁剪</small></span><span class="symbol" aria-hidden="true">chevron_right</span></a>
-              <a href="#instruments"><span class="tool-art keys" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span><strong>把声音做成乐器</strong><small>用鼓垫、键盘和环境声演奏</small></span><span class="symbol" aria-hidden="true">chevron_right</span></a>
-              <a href="#assistant"><span class="tool-art score" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span><strong>用一句话开始编配</strong><small>描述想要的节奏或氛围</small></span><span class="symbol" aria-hidden="true">chevron_right</span></a>
+              <a href="#samples"><span class="tool-art slice" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span><strong class="tool-title">挑一段好听的声音</strong><strong class="tool-short">剪片段</strong><small>在波形上试听和裁剪</small></span><span class="symbol" aria-hidden="true">chevron_right</span></a>
+              <a href="#instruments"><span class="tool-art keys" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span><strong class="tool-title">把声音做成乐器</strong><strong class="tool-short">做乐器</strong><small>用鼓垫、键盘和环境声演奏</small></span><span class="symbol" aria-hidden="true">chevron_right</span></a>
+              <a href="#assistant"><span class="tool-art score" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span><strong class="tool-title">用一句话开始编配</strong><strong class="tool-short">写配乐</strong><small>描述想要的节奏或氛围</small></span><span class="symbol" aria-hidden="true">chevron_right</span></a>
             </div>
           </section>
           <div data-slot="overview-source" hidden>
@@ -126,6 +126,7 @@
               <label class="switch-label"><input type="checkbox" data-preview="循环播放"> 循环</label>
               <button class="small ghost" id="arrange" type="button">套用示例编排</button>
             </div>
+            <p class="timeline-touch-hint">左右滑动查看四个小节，点按格子开关节拍。</p>
             <div class="sequencer" tabindex="0" aria-label="节拍网格，可横向滚动">
               <div class="ruler" aria-hidden="true"><span>轨道</span><div><b>第 1 小节</b><b>第 2 小节</b><b>第 3 小节</b><b>第 4 小节</b></div></div>
               <div id="tracks"></div>
@@ -316,10 +317,7 @@
   </div>
 
 
-  <nav class="mobile-nav" aria-label="常用页面">
-    <a href="#overview" data-route><span class="symbol" aria-hidden="true">home</span>工作台</a><a href="#recording" data-route><span class="symbol" aria-hidden="true">mic</span>录音</a><a href="#instruments" data-route><span class="symbol" aria-hidden="true">piano</span>乐器</a><a href="#arrangement" data-route><span class="symbol" aria-hidden="true">grid_view</span>编排</a><button id="more" type="button" aria-controls="navigation" aria-expanded="false"><span class="symbol" aria-hidden="true">menu</span>更多</button>
-  </nav>
-  <button class="scrim" id="scrim" type="button" aria-label="关闭导航" hidden></button>
+  <button class="scrim" id="scrim" type="button" tabindex="-1" aria-label="关闭导航" hidden></button>
   <p class="status" id="status" role="status" aria-live="polite" hidden></p>
   <dialog class="segment-sheet" id="segment-sheet" aria-labelledby="segment-sheet-title">
     <header class="sheet-header"><h2 id="segment-sheet-title">编辑片段</h2><form method="dialog"><button class="ghost icon-button" aria-label="收起片段工具" type="submit"><span class="symbol" aria-hidden="true">close</span></button></form></header>

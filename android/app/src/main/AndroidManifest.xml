@@ -7,7 +7,7 @@
         android:label="信手拈籁"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".ProbeActivity" android:exported="false" />
-        <activity android:name=".StudioActivity" android:exported="true">
+        <activity android:name=".StudioActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
