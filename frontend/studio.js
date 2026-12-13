@@ -1,3 +1,4 @@
+import { showLevels, monitorInput } from './visuals.js';
 import { demoWav, makeWav, renderTimeline, scheduleClip } from './audio.js';
 import { bindStudioUi, paintRange, studioColor } from './studio-ui.js';
 
@@ -29,6 +30,7 @@ let buffer = null;
 let context = null;
 let playing = null;
 let playbackFrame = 0;
+let stopMeters;
 let waveControl = null;
 let selected = -1;
 let recorder = null;
@@ -281,10 +283,14 @@ function renderPads() {
     const play = button('', () => {
       play.classList.add('is-struck');
       clearTimeout(release);
-      release = setTimeout(() => play.classList.remove('is-struck'), 145);
+      const clip = project.pads[index];
+      const decay = clip ? Math.min(520, 130 + 220 * (clip.end - clip.start)) : 145;
+      play.style.setProperty('--decay', decay + 'ms');
+      release = setTimeout(() => play.classList.remove('is-struck'), decay);
       action(() => playPad(index));
     });
     play.className = 'hit';
+    play.onpointerdown = e => play.style.setProperty('--press', (2 + 4 * (e.pressure || .5)) + 'px');
     play.setAttribute('aria-label', `演奏鼓垫 ${name}`);
     play.append(create('strong', name));
     if (region) play.append(sampleWave(region, index === 0 ? '--on-deep' : '--violet-ink'));
@@ -389,7 +395,11 @@ function renderChannels() {
     });
     const strip = create('div');
     strip.className = 'channel-strip';
-    strip.append(slider, meter);
+    const scale = create('div');
+    scale.className = 'meter-scale';
+    scale.setAttribute('aria-hidden', 'true');
+    for (const label of ['0', '−12', '−24', '−36', '−48', '−60']) scale.append(create('span', label));
+    strip.append(slider, meter, scale);
     item.append(heading, strip, create('output'), mute);
     return item;
   }));
@@ -407,7 +417,7 @@ function syncChannel(index, updateTimeline = false) {
   const mute = channel.querySelector('button');
   mute.textContent = track.mute ? '取消静音' : '静音';
   mute.setAttribute('aria-pressed', track.mute);
-  channel.querySelector('.meter').dataset.playing = !!playing && !track.mute && track.gain > 0;
+
   if (!updateTimeline) return;
   const controls = ui.tracks.children[index].querySelector('.controls');
   const timelineSlider = controls.querySelector('input');
@@ -430,6 +440,7 @@ function renderProject() {
   ui.tail.checked = project.tail;
   ui.asset.textContent = `${asset.name} · ${buffer.duration.toFixed(2)} 秒`;
   ui['wave-channels'].textContent = buffer.numberOfChannels === 1 ? '原声 · 单声道' : '原声 · 首个声道';
+
   drawIntroWave();
   ui['archive-asset'].textContent = asset.name;
   ui['delivery-asset'].textContent = asset.name;
@@ -480,9 +491,13 @@ function setPlaybackLabels(active) {
 }
 
 function clearPlaybackMotion() {
+  stopMeters?.();
+  stopMeters = null;
   cancelAnimationFrame(playbackFrame);
   for (const cell of ui.tracks.querySelectorAll('[data-current-beat]')) delete cell.dataset.currentBeat;
   ui['wave-playhead'].hidden = true;
+  ui.wave.style.removeProperty('--played');
+  ui.wave.style.removeProperty('--play-start');
   if (waveControl) {
     if (waveControl === ui.listen) setPlatterPlaying(false);
     waveControl.textContent = waveControl === ui.listen ? '▷ 听整段' : '▷ 听这一段';
@@ -506,10 +521,13 @@ function followWavePlayback(audio, region, control) {
   control.setAttribute('aria-pressed', true);
   if (control === ui.preview) document.querySelector('[data-action="preview"]').textContent = '停止试听';
   const playhead = ui['wave-playhead'];
+  ui.wave.style.setProperty('--play-start', `${100 * region.start / buffer.duration}%`);
   playhead.hidden = false;
   function update() {
     const position = Math.min(region.end, region.start + audio.currentTime - started);
-    playhead.style.left = `${100 * position / buffer.duration}%`;
+    const progress = `${100 * position / buffer.duration}%`;
+    playhead.style.left = progress;
+    ui.wave.style.setProperty('--played', progress);
     playbackFrame = requestAnimationFrame(update);
   }
   update();
@@ -628,10 +646,12 @@ async function record() {
   catch { throw new Error('麦克风不可用或未授权，可以重试或导入音频'); }
   try { recorder = new MediaRecorder(stream); }
   catch (error) { stream.getTracks().forEach(track => track.stop()); throw error; }
+  let endMeter;
   const chunks = [];
   recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
   recorder.onerror = () => status('录音中断，请检查麦克风或导入文件', true);
   recorder.onstop = () => {
+    endMeter?.();
     clearTimeout(recordingTimer);
     clearInterval(recordClock);
     const mimeType = recorder.mimeType;
@@ -647,6 +667,11 @@ async function record() {
   };
   try { recorder.start(); }
   catch (error) { recorder = null; stream.getTracks().forEach(track => track.stop()); throw error; }
+  try {
+    const audio = audioContext();
+    audio.resume().catch(() => {});
+    endMeter = monitorInput(audio, stream, ui['mic-wave'], ui.record);
+  } catch { /* Recording still works without an input graph. */ }
   recordingTimer = setTimeout(stopRecording, 30_000);
   const started = performance.now();
   ui['record-time'].textContent = '00:00';
@@ -670,8 +695,24 @@ async function localProject(mode, query) {
     return await new Promise((resolve, reject) => {
       const transaction = db.transaction('projects', mode === 'save' ? 'readwrite' : 'readonly');
       const store = transaction.objectStore('projects');
+      if (mode === 'list') {
+        const list = [];
+        const request = store.openCursor(null, 'prev');
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) return;
+          const { project, asset } = cursor.value;
+          if (project?.tracks && asset?.blob) list.push({
+            key: cursor.key, name: project.name, bpm: project.bpm
+          });
+          cursor.continue();
+        };
+        transaction.oncomplete = () => resolve(list);
+        transaction.onabort = () => reject(transaction.error);
+        return;
+      }
       const request = mode === 'save' ? store.add(query, [Date.now(), crypto.getRandomValues(new Uint32Array(4)).join('-')])
-        : mode === 'list' ? store.getAllKeys() : store.get(query);
+        : store.get(query);
       transaction.oncomplete = () => resolve(request.result);
       transaction.onabort = () => reject(transaction.error);
     });
@@ -679,14 +720,13 @@ async function localProject(mode, query) {
 }
 
 async function refreshVersions() {
-  const keys = await localProject('list');
-  const versions = keys.filter(Array.isArray).reverse();
-  if (keys.includes('current')) versions.push('current');
+  const entries = await localProject('list');
+  const versions = entries.map(item => item.key);
   const latest = create('option', '最近保存');
   latest.value = '';
-  ui.versions.replaceChildren(latest, ...versions.map(key => {
+  ui.versions.replaceChildren(latest, ...versions.map((key,index) => {
     const label = Array.isArray(key) ? new Date(key[0]).toLocaleString('zh-CN', { hour12: false }) : '早期存档';
-    const option = create('option', label);
+    const option = create('option', entries[index].name + ' · ' + label);
     option.value = JSON.stringify(key);
     return option;
   }));
@@ -696,7 +736,11 @@ async function refreshVersions() {
       ui.versions.value = JSON.stringify(key);
       ui.restore.click();
     });
-    item.append(create('span', ui.versions.options[index + 1].textContent), create('span', '重开 ↗'));
+    const entry = entries[index];
+    const description = create('span');
+    const date = Array.isArray(key) ? new Date(key[0]).toLocaleString('zh-CN',{hour12:false}) : '早期存档';
+    description.append(create('strong',entry.name), create('small',entry.bpm + ' BPM · ' + date));
+    item.append(description, create('span', '重开 ↗'));
     return item;
   }));
   ui['delivery-version'].textContent = versions.length ? '当前编辑，可另存版本' : '当前编辑状态';
@@ -783,11 +827,13 @@ async function playTimeline() {
   const audio = audioContext();
   await audio.resume();
   const snapshot = captureProject();
-  const rendered = await renderTimeline(buffer, snapshot);
+  let stems;
+  const rendered = await renderTimeline(buffer, snapshot, tracks => { stems = tracks; });
   const started = audio.currentTime;
   playing = scheduleClip(audio, audio.destination, rendered, { start: 0, end: rendered.duration }, started);
   setPlaybackLabels(true);
   monitorPlayback(playing);
+  stopMeters = showLevels(stems, audio, started, [...ui.channels.querySelectorAll('.meter')]);
   followTimelinePlayback(audio, started, snapshot.bpm);
 }
 on('play', playTimeline);
@@ -796,9 +842,13 @@ on('preview-tail', async () => {
   const snapshot = captureProject();
   const audio = audioContext();
   await audio.resume();
-  const rendered = await renderTimeline(buffer, snapshot);
+  let stems;
+  const rendered = await renderTimeline(buffer, snapshot, tracks => { stems = tracks; });
   stopPlayback();
-  playing = scheduleClip(audio, audio.destination, rendered, { start: Math.max(0, rendered.duration - 4), end: rendered.duration }, audio.currentTime);
+  const offset = Math.max(0, rendered.duration - 4);
+  const started = audio.currentTime;
+  playing = scheduleClip(audio, audio.destination, rendered, { start: offset, end: rendered.duration }, started);
+  stopMeters = showLevels(stems, audio, started, [...ui.channels.querySelectorAll('.meter')], offset);
   setPlaybackLabels(true);
   monitorPlayback(playing);
   status('正在试听末段');
@@ -849,13 +899,22 @@ ui.wave.addEventListener('pointerdown', event => {
   if (start >= 0 && start < end && end <= Number(ui.end.max) && Math.min(startDistance, endDistance) <= tolerance) {
     edge = startDistance <= endDistance ? 'start' : 'end';
   }
-  pointer = { id: event.pointerId, anchor, start, end: Math.min(end, buffer.duration), edge };
+  pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, anchor, start, end: Math.min(end, buffer.duration), edge };
   ui.wave.setPointerCapture(event.pointerId);
 });
 ui.wave.addEventListener('pointermove', event => {
   if (pointer?.id !== event.pointerId) return;
-  const at = wavePosition(event);
-  if (Math.abs(at - pointer.anchor) < 0.01) return;
+  let at = wavePosition(event);
+  if (event.pointerType === 'touch') {
+    const dx = event.clientX - pointer.x;
+    if (!pointer.dragging && (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(event.clientY - pointer.y))) return;
+    pointer.dragging = true;
+    if (pointer.edge) {
+      // Keep the original grip offset, so a thumb landing near the handle cannot shift the cut.
+      at = pointer[pointer.edge] + (at - pointer.anchor);
+      at = Math.max(0, Math.min(buffer.duration, at));
+    }
+  } else if (Math.abs(at - pointer.anchor) < 0.01) return;
   if (pointer.edge === 'start') setRange(Math.min(at, pointer.end - 0.01), pointer.end);
   else if (pointer.edge === 'end') setRange(pointer.start, Math.max(at, pointer.start + 0.01));
   else setRange(Math.min(pointer.anchor, at), Math.max(pointer.anchor, at));

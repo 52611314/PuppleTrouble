@@ -1,4 +1,5 @@
 import { bindWorkshops } from './workshops.js';
+import { bindTouchRange } from './visuals.js';
 
 const pageNames = {
   overview: '工作台',
@@ -18,18 +19,21 @@ const theme = getComputedStyle(document.documentElement);
 export const studioColor = name => theme.getPropertyValue(name).trim();
 
 export function paintRange(input) {
+  bindTouchRange(input);
   const min = Number(input.min);
   const max = Number(input.max || 100);
   input.style.setProperty('--range-level', `${100 * (input.valueAsNumber - min) / (max - min)}%`);
 }
 
-function soundBurst(control, event, count) {
+function soundBurst(control, event) {
+  const count = 7;
   const bounds = control.getBoundingClientRect();
   const burst = make('span');
   burst.className = 'sound-burst';
   burst.setAttribute('aria-hidden', 'true');
-  const x = event.detail ? event.clientX : bounds.left + bounds.width / 2;
-  const y = event.detail ? event.clientY : bounds.top + bounds.height / 2;
+  const byPointer = event.detail > 0;
+  const x = byPointer ? event.clientX : bounds.left + bounds.width / 2;
+  const y = byPointer ? event.clientY : bounds.top + bounds.height / 2;
   burst.style.left = x + 'px';
   burst.style.top = y + 'px';
   const host = document.body;
@@ -37,20 +41,23 @@ function soundBurst(control, event, count) {
   if (bursts.length >= 4) bursts[0].remove();
   const colors = ['#735199', '#c38cb9', '#fff5d9', '#a18ad1', '#efb1ae'];
   const paletteStart = Math.floor(Math.random() * colors.length);
-  const drift = (control.matches('.step, .ws-pattern button') ? 8 : 23) * (x < innerWidth / 2 ? 1 : -1);
+  const home = control.id === 'platter';
+  const spread = home ? 1.2 : 1;
+  const drift = 23 * (x < innerWidth / 2 ? 1 : -1);
+  const direction = y < 90 ? 1 : -1;
   for (let i = 0; i < count; i++) {
     const dot = make('i');
     burst.append(dot);
     dot.style.background = colors[(i + paletteStart) % colors.length];
-    const dx = drift + (Math.random() - .5) * count * 11;
-    const rise = 22 + Math.random() * count * 6;
+    const dx = spread * (drift + (Math.random() - .5) * count * 11);
+    const rise = spread * direction * (22 + Math.random() * count * 6);
     const spin = Math.random() * 180 - 90;
     dot.animate([
       { transform: 'scale(.25)', opacity: 0 },
-      { transform: `translate(${dx * .45}px, ${-rise * .8}px) rotate(${spin}deg)`, opacity: 1, offset: .32 },
-      { transform: `translate(${dx * .75}px, ${-rise}px) rotate(${spin * 1.6}deg)`, opacity: .88, offset: .58 },
-      { transform: `translate(${dx}px, ${-rise + 18}px) rotate(${spin * 2}deg) scale(.3)`, opacity: 0 },
-    ], { duration: 320 + Math.random() * 260, easing: 'ease-out' }).onfinish = () => {
+      { transform: `translate(${dx * .45}px, ${rise * .8}px) rotate(${spin}deg)`, opacity: 1, offset: .32 },
+      { transform: `translate(${dx * .75}px, ${rise}px) rotate(${spin * 1.6}deg)`, opacity: .88, offset: .58 },
+      { transform: `translate(${dx}px, ${rise + 18 * spread}px) rotate(${spin * 2}deg) scale(.3)`, opacity: 0 },
+    ], { duration: (320 + Math.random() * 260) * (home ? spread / .75 : 1), easing: 'ease-out' }).onfinish = () => {
       dot.remove();
       if (!burst.childElementCount) burst.remove();
     };
@@ -84,6 +91,12 @@ export function bindStudioUi(status, drawWave) {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const app = document.querySelector('.app');
   const toggle = $('rail-toggle');
+  const focusMode = $('focus-mode');
+  focusMode.addEventListener('click', () => {
+    const focused = document.body.classList.toggle('focus-editor');
+    focusMode.textContent = focused ? '显示导航' : '收起导航';
+    focusMode.setAttribute('aria-pressed', focused);
+  });
   const rail = nav.querySelector('.rail-nav');
   const indicator = rail.querySelector('.rail-indicator');
 
@@ -250,18 +263,44 @@ export function bindStudioUi(status, drawWave) {
 
   document.addEventListener('pointerdown', event => {
     const target = event.target.closest('button:is(.primary,.tonal,.ws-listen):enabled');
-    if (target && !reducedMotion.matches && event.button === 0) pressInk(target, event);
+    if (target && event.pointerType !== 'touch' && !reducedMotion.matches && event.button === 0) pressInk(target, event);
   }, { passive: true });
 
-  document.addEventListener('click', event => {
-    const target = event.target.closest('button:enabled');
-    if (target && !reducedMotion.matches) {
-      if (target.matches('.hit, #tap-beat, #platter, .ws-generate, .ws-tap, .ws-keys button')) {
-        soundBurst(target, event, 10);
-      } else if (target.matches('.step[aria-pressed=true], .ws-pattern button[aria-pressed=true]')) {
-        soundBurst(target, event, 4);
-      }
+  // Do not fire a button when the finger was starting a scroll. Never debounce
+  // two distinct taps: the pads and tap-tempo need both of them.
+  let contact;
+  document.addEventListener('pointerdown', event => {
+    contact = event.pointerType === 'touch' && event.isPrimary
+      ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null;
+  }, true);
+  document.addEventListener('pointermove', event => {
+    if (contact?.id === event.pointerId && Math.hypot(event.clientX-contact.x, event.clientY-contact.y) > 8) {
+      contact.moved = true;
     }
+  }, { capture: true, passive: true });
+  document.addEventListener('click', event => {
+    if (event.pointerType !== 'touch') return;
+    const dragged = contact?.id === event.pointerId && contact.moved;
+    contact = null;
+    if (dragged && event.target.closest('button,a,summary,.ws-switch,.switch-label')) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    const target = event.target.closest('button:is(.primary,.tonal,.ws-listen):enabled');
+    if (target && !reducedMotion.matches) pressInk(target, event);
+  }, true);
+
+  document.addEventListener('click', event => {
+    const action = event.target.closest('button:enabled, .button');
+    if (event.isTrusted && action?.closest('main,dialog') && !reducedMotion.matches &&
+        !action.matches('.hit,.step,.tap-button,[data-tab],.keyboard button')) {
+      const peak = action.id === 'platter' ? '1.018' : '1.045';
+      action.animate([{scale:'1'}, {scale:peak, offset:.38}, {scale:'1'}],
+        {duration:155, easing:'ease-in-out'});
+    }
+    const target = event.target.closest('#rail-toggle, #focus-mode, #drawer-close, #platter');
+    if (target && !reducedMotion.matches) soundBurst(target, event);
     const link = event.target.closest('a[href^="#"]');
     if (link && link.hash === location.hash && nav.dataset.open === 'true') setMenu(false, 'restore');
     const current = event.target.closest('button');
@@ -313,7 +352,7 @@ export function bindStudioUi(status, drawWave) {
     if ($('input-device').selectedIndex > 0) status('切换输入设备：该功能正在调试');
   });
 
-  buildKeys();
+  buildKeys(status);
   buildTones();
   buildPianoRoll(status);
   bindTexture(status);
@@ -336,12 +375,12 @@ function movePanel(panelId, slotName) {
   if (panel.parentElement !== slot) slot.append(panel);
 }
 
-function buildKeys() {
+function buildKeys(status) {
   for (const note of ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C♯', 'D♯', 'F♯', 'G♯', 'A♯']) {
     const key = make('button', `${note}4`);
     key.type = 'button';
     if (note.includes('♯')) key.className = 'sharp';
-    key.dataset.mock = `试听 ${note}4`;
+    key.addEventListener('click', () => status(`${note}4 · 采样键盘试听正在调试`));
     $('keyboard').append(key);
   }
 }
@@ -360,8 +399,12 @@ function buildTones() {
     title.append(make('strong', name), make('small', family));
     const actions = make('div');
     actions.className = 'actions';
-    for (const [text, action] of [['▷', '试听'], ['＋', '加入工程']]) {
-      const button = make('button', text);
+    for (const [text, action] of [['play_arrow', '试听'], ['+', '加入工程']]) {
+      const button = make('button');
+      const icon = make('span', text);
+      if (text === 'play_arrow') icon.className = 'symbol';
+      icon.setAttribute('aria-hidden', 'true');
+      button.append(icon);
       button.className = 'small';
       button.type = 'button';
       button.dataset.mock = `${action}「${name}」`;
@@ -385,6 +428,11 @@ function buildTones() {
 function buildPianoRoll(status) {
   const notes = ['G4', 'F4', 'E4', 'D4', 'C4'];
   const example = [3, 1, 1, 2, 4, 4, 0, 2];
+  const ticks = make('div');
+  ticks.className = 'note-row note-ticks';
+  ticks.setAttribute('aria-hidden', 'true');
+  ticks.append(make('span', '拍'), ...example.map((_, i) => make('span', String(i + 1))));
+  $('piano-roll').append(ticks);
   for (const [pitch, label] of notes.entries()) {
     const row = make('div');
     row.className = 'note-row';
@@ -410,45 +458,102 @@ function bindTexture(status) {
   const canvas = $('texture-pad');
   const brush = canvas.getContext('2d');
   function draw() {
-    const { width, height } = canvas;
-    const fade = brush.createLinearGradient(0, height, width, 0);
-    fade.addColorStop(0, studioColor('--selection'));
-    fade.addColorStop(.52, studioColor('--tonal'));
-    fade.addColorStop(1, studioColor('--lilac'));
-    brush.fillStyle = fade;
+    const { width, height } = canvas.getBoundingClientRect();
+    if (!width || !height) return;
+    const ratio = window.devicePixelRatio || 1;
+    const w = Math.round(width * ratio), h = Math.round(height * ratio);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    brush.setTransform(w / width, 0, 0, h / height, 0, 0);
+    const x = 18 + (width - 36) * density.valueAsNumber / 100;
+    const y = 18 + (height - 36) * (1 - brightness.valueAsNumber / 100);
+    const wash = brush.createLinearGradient(0, 0, 0, height);
+    wash.addColorStop(0, '#f8f5ff');
+    wash.addColorStop(1, '#c4b3e6');
+    brush.fillStyle = wash;
     brush.fillRect(0, 0, width, height);
-    drawGrid(brush, width, height, 10, 6);
-    const x = Math.max(14, Math.min(width - 14, density.valueAsNumber / 100 * width));
-    const y = Math.max(14, Math.min(height - 14, (1 - brightness.valueAsNumber / 100) * height));
-    brush.strokeStyle = studioColor('--violet');
+    const glow = brush.createRadialGradient(x, y, 0, x, y, height * .64);
+    glow.addColorStop(0, '#a88cdeaa');
+    glow.addColorStop(1, '#aa8ddd00');
+    brush.fillStyle = glow;
+    brush.fillRect(0, 0, width, height);
+
+    // Tighter spacing to the right, with the control's crosshair on top.
+    brush.fillStyle = '#66499560';
+    brush.beginPath();
+    for (let col = 12; col < width - 8; col += 19 - 11 * col / width) {
+      for (let row = 12; row < height - 8; row += 13) {
+        brush.moveTo(col + 1, row);
+        brush.arc(col, row, 1, 0, Math.PI * 2);
+      }
+    }
+    brush.fill();
+    brush.strokeStyle = '#5f418799';
     brush.lineWidth = 1;
     brush.beginPath();
     brush.moveTo(0, y); brush.lineTo(width, y);
     brush.moveTo(x, 0); brush.lineTo(x, height);
     brush.stroke();
-    brush.fillStyle = studioColor('--selection');
-    brush.beginPath();
-    brush.arc(x, y, 12, 0, 2 * Math.PI);
-    brush.fill();
-    brush.lineWidth = 2;
-    brush.stroke();
-    for (const input of [density, brightness]) input.nextElementSibling.textContent = `${input.value}%`;
+    const disc = (radius, fill) => {
+      brush.beginPath();
+      brush.arc(x, y, radius, 0, Math.PI * 2);
+      brush.fillStyle = fill;
+      brush.fill();
+    };
+    disc(18, '#67439a30');
+    brush.save();
+    brush.shadowColor = '#39205f75';
+    brush.shadowBlur = 5 * ratio;
+    brush.shadowOffsetY = 2 * ratio;
+    disc(13, '#fff');
+    brush.restore();
+    const knob = brush.createLinearGradient(x, y - 10, x, y + 10);
+    knob.addColorStop(0, '#9574c8');
+    knob.addColorStop(1, '#503675');
+    disc(10, knob);
+    disc(3, '#fff');
+    for (const input of [density, brightness]) {
+      const value = input.value + '%';
+      if (input.nextElementSibling.textContent !== value) input.nextElementSibling.textContent = value;
+    }
   }
+  let drag;
   function move(event) {
+    if (drag?.id !== event.pointerId) return;
     const rect = canvas.getBoundingClientRect();
-    density.value = Math.round((event.clientX - rect.left) / rect.width * 100);
-    brightness.value = Math.round((1 - (event.clientY - rect.top) / rect.height) * 100);
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (drag.touch && !drag.moved && Math.hypot(dx,dy) < 7) return;
+    drag.moved = true;
+    density.value = Math.round(drag.touch ? drag.density + dx * 75 / rect.width
+      : (event.clientX - rect.left - 18) / (rect.width - 36) * 100);
+    brightness.value = Math.round(drag.touch ? drag.brightness - dy * 75 / rect.height
+      : (1 - (event.clientY - rect.top - 18) / (rect.height - 36)) * 100);
     paintRange(density);
     paintRange(brightness);
     draw();
   }
-  canvas.addEventListener('pointerdown', event => { canvas.setPointerCapture(event.pointerId); move(event); });
-  canvas.addEventListener('pointermove', event => { if (canvas.hasPointerCapture(event.pointerId)) move(event); });
-  canvas.addEventListener('pointerup', () => status('纹理实时回放：该功能正在调试'));
+  canvas.addEventListener('pointerdown', event => {
+    if (drag || event.button !== 0) return;
+    drag = { id: event.pointerId, touch: event.pointerType === 'touch', x: event.clientX, y: event.clientY,
+      density: density.valueAsNumber, brightness: brightness.valueAsNumber };
+    canvas.setPointerCapture(event.pointerId);
+    if (!drag.touch) move(event);
+  });
+  canvas.addEventListener('pointermove', move);
+  canvas.addEventListener('pointerup', event => {
+    if (drag?.id === event.pointerId && drag.moved) status('纹理实时回放：该功能正在调试');
+  });
+  canvas.addEventListener('lostpointercapture', event => {
+    if (drag?.id === event.pointerId) drag = null;
+  });
   for (const input of [density, brightness]) {
     input.addEventListener('input', draw);
     input.addEventListener('change', () => status('纹理实时回放：该功能正在调试'));
   }
+  new ResizeObserver(draw).observe(canvas);
+  window.addEventListener('resize', draw);
   draw();
 }
 
@@ -456,16 +561,56 @@ function bindEq() {
   const canvas = $('eq');
   const brush = canvas.getContext('2d');
   const controls = [...document.querySelectorAll('[data-eq]')];
+  const labels = ['低频', '中频', '高频'];
+  let active = -1;
+  let pointerId = null;
+  let points = [];
+  let initialY, initialValue;
+  const top = 18;
+  const plotBottom = () => canvas.clientHeight - 27;
+  function move(event) {
+    if (pointerId !== event.pointerId || active < 0) return;
+    const input = controls[active];
+    const span = plotBottom() - top;
+    const delta = initialY - event.clientY;
+    const previous = input.value;
+    if (event.pointerType === 'touch') {
+      input.value = initialValue + Math.sign(delta) * Math.max(0,Math.abs(delta)-6) * 16 / span;
+    } else {
+      const y = event.clientY - canvas.getBoundingClientRect().top;
+      input.value = Math.round(12 - (y - top) * 24 / span);
+    }
+    if (previous === input.value) return;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  canvas.addEventListener('pointerdown', event => {
+    if (pointerId !== null || event.button !== 0 || !points.length) return;
+    const x = event.clientX - canvas.getBoundingClientRect().left;
+    active = points.reduce((best, p, i) => Math.abs(p.x - x) < Math.abs(points[best].x - x) ? i : best, 0);
+    initialY = event.clientY;
+    initialValue = controls[active].valueAsNumber;
+    pointerId = event.pointerId;
+    canvas.setPointerCapture(pointerId);
+    move(event);
+  });
+  canvas.addEventListener('pointermove', move);
+  canvas.addEventListener('lostpointercapture', event => {
+    if (pointerId !== event.pointerId) return;
+    active = -1;
+    pointerId = null;
+    draw();
+  });
   function draw() {
     const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;
     const ratio = window.devicePixelRatio || 1;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
+    if (canvas.width !== Math.round(width * ratio)) canvas.width = Math.round(width * ratio);
+    if (canvas.height !== Math.round(height * ratio)) canvas.height = Math.round(height * ratio);
     brush.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
-    const left = 44, right = width - 16, top = 18, bottom = height - 27;
+    brush.clearRect(0,0,width,height);
+    const left = 44, right = width - 16, bottom = plotBottom();
     const yAt = db => top + (12 - db) / 24 * (bottom - top);
-    const points = controls.map((input, index) => ({
+    points = controls.map((input, index) => ({
       x: left + (right - left) * (1 + index * 2) / 6,
       y: yAt(input.valueAsNumber),
     }));
@@ -485,7 +630,8 @@ function bindEq() {
       brush.beginPath();
       brush.moveTo(x, top); brush.lineTo(x, bottom); brush.stroke();
       brush.textAlign = 'center';
-      brush.fillText(['低频', '中频', '高频'][index], x, bottom + 17);
+      const value = controls[index].valueAsNumber;
+      brush.fillText(labels[index] + ' ' + (value > 0 ? '+' : '') + value, x, bottom + 17);
     });
     brush.lineWidth = 2;
     brush.strokeStyle = studioColor('--violet');
@@ -501,29 +647,21 @@ function bindEq() {
     brush.lineTo(right, points.at(-1).y);
     brush.stroke();
     brush.fillStyle = studioColor('--accent');
-    for (const point of points) {
+    for (const [i,point] of points.entries()) {
       brush.beginPath();
-      brush.arc(point.x, point.y, 4, 0, 2 * Math.PI);
+      brush.arc(point.x, point.y, active === i ? 8 : 5, 0, 2 * Math.PI);
       brush.fill();
+      if (active === i || controls[i].matches(':focus-visible')) {
+        brush.beginPath();
+        brush.arc(point.x, point.y, 12, 0, 2 * Math.PI);
+        brush.stroke();
+      }
     }
   }
   new ResizeObserver(draw).observe(canvas);
   window.addEventListener('resize', draw);
-  for (const input of controls) input.addEventListener('input', draw);
+  for (const input of controls) {
+    for (const type of ['input', 'focus', 'blur']) input.addEventListener(type, draw);
+  }
   draw();
-}
-
-function drawGrid(brush, width, height, columns, rows) {
-  brush.lineWidth = 1;
-  brush.strokeStyle = studioColor('--control-border');
-  brush.beginPath();
-  for (let col = 1; col < columns; col++) {
-    const x = col * width / columns;
-    brush.moveTo(x, 0); brush.lineTo(x, height);
-  }
-  for (let row = 1; row < rows; row++) {
-    const y = row * height / rows;
-    brush.moveTo(0, y); brush.lineTo(width, y);
-  }
-  brush.stroke();
 }

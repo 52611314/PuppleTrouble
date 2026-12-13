@@ -103,6 +103,7 @@ class StudioActivity : ComponentActivity() {
                         "/assets/workshops.js" -> "workshops.js" to "text/javascript"
                         "/assets/workshops.css" -> "workshops.css" to "text/css"
                         "/assets/audio.js" -> "audio.js" to "text/javascript"
+                        "/assets/visuals.js" -> "visuals.js" to "text/javascript"
                         "/assets/material-symbols-rounded.woff2" -> "material-symbols-rounded.woff2" to "font/woff2"
                         else -> return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(byteArrayOf()))
                     }

@@ -42,6 +42,7 @@
 
   <div class="app">
     <header class="topbar">
+      <button id="focus-mode" type="button" aria-pressed="false">收起导航</button>
       <div class="breadcrumb"><a href="#overview">声音工作室</a><span aria-hidden="true">/</span><span id="crumb">工作台</span></div>
       <label class="project-field"><span>工程</span><input id="project" maxlength="40" value="杯声练习" aria-label="工程名称"></label>
       <div class="top-actions"><button class="ghost" id="save" aria-label="保存工程" type="button"><span class="symbol" aria-hidden="true">save</span><span>保存</span></button><a class="button export-shortcut" href="#delivery"><span class="symbol" aria-hidden="true">download</span>导出作品</a></div>
@@ -54,10 +55,11 @@
             <h1 id="overview-title">把身边的声音<br>做成一段音乐</h1>
             <p>录下敲击、雨声或哼唱，剪出喜欢的一段，再把它排进自己的配乐。</p>
             <div class="actions"><a class="button primary" href="#recording"><span class="symbol" aria-hidden="true">mic</span>开始录音</a>
-              <a class="button hero-secondary" href="#samples"><span class="symbol" aria-hidden="true">play_arrow</span>试试示例</a></div>
+              <a class="button hero-secondary" href="#samples">编辑原声</a></div>
           </div>
           <div class="hero-art">
             <span class="hero-note symbol" aria-hidden="true">music_note</span>
+            <span class="hero-echo symbol" aria-hidden="true">music_note</span>
             <button class="platter" id="platter" type="button" data-action="listen" aria-label="试听当前音频" aria-pressed="false" title="试听当前音频">
               <canvas id="intro-wave" class="intro-wave" width="640" height="250" aria-hidden="true"></canvas>
               <span class="disc-label" aria-hidden="true"><span class="symbol">play_arrow</span></span>
@@ -81,11 +83,12 @@
                 <button class="small ghost" id="demo" type="button">载入示例</button>
               </header>
               <div class="audio-toolbar">
-                <div class="record-controls"><span class="timecode" id="record-time">00:00</span><button class="record-button" id="record" type="button"><span class="rec-dot" aria-hidden="true"></span><span id="record-label">开始录音</span></button></div>
+                <div class="record-controls"><span class="timecode" id="record-time">00:00</span><button class="record-button" id="record" type="button" aria-pressed="false"><span id="record-label">开始录音</span></button></div>
                 <div class="source-actions"><button class="small tonal" id="listen" type="button">▷ 听整段</button>
                   <label class="button small file-label" for="file"><span class="symbol" aria-hidden="true">upload_file</span>导入音频</label><input id="file" type="file" accept="audio/*" class="file-input"></div>
               </div>
               <div class="wave-display">
+                <canvas id="mic-wave" width="1080" height="220" hidden aria-label="录音输入电平"></canvas>
                 <div class="wave-label"><span id="wave-channels">原声</span><span id="wave-selection">未选择片段</span></div>
                 <div class="wave-times" id="wave-times" aria-hidden="true"></div>
                 <div class="wave-canvas"><canvas id="wave" width="1040" height="260" aria-label="原声波形，拖动选择片段，或使用下方的起点和终点输入框"></canvas><span class="wave-playhead" id="wave-playhead" aria-hidden="true" hidden></span></div>
@@ -246,7 +249,7 @@
         <div class="detail-grid mixer-grid">
           <section class="panel"><header class="panel-head"><div><h2>轨道混音</h2><p>音量和静音会更新下一次试听与导出。</p></div><span class="tag">2 轨</span></header><div class="channels" id="channels"></div></section>
           <aside class="panel">
-            <header class="panel-head"><div><h2>主输出处理</h2><p>三段均衡</p></div><button class="small" data-mock="应用主输出处理" type="button">应用</button></header>
+            <header class="panel-head"><div><h2>主输出处理</h2><p>拖动曲线或滑杆预览三段均衡，暂不改变声音。</p></div><button class="small" data-mock="应用主输出处理" type="button">应用</button></header>
             <canvas class="eq" id="eq" width="400" height="172" aria-label="均衡曲线预览"></canvas>
             <div class="form-stack eq-fields">
               <label>低频 <span class="range-line"><input type="range" min="-12" max="12" value="-2" data-eq data-unit=" dB" data-preview="主输出均衡"><output>-2 dB</output></span></label>

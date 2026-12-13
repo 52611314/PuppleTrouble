@@ -1,3 +1,5 @@
+import { bindTouchRange } from './visuals.js';
+
 // Workshop controls are session-only previews. Never pass project text into the markup builders.
 const one = (selector) => document.querySelector(selector);
 const icon = (name) => `<span class="symbol" aria-hidden="true">${name}</span>`;
@@ -683,8 +685,14 @@ function bindPreview(page, key) {
   if (field) {
     const trace = field.querySelector('polyline');
     const dot = field.querySelector('i');
+    let origin;
     const move = (e) => {
-      if (!field.hasPointerCapture(e.pointerId)) return;
+      if (!field.hasPointerCapture(e.pointerId) || !e.isPrimary) return;
+      if (origin) {
+        if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) < 7) return;
+        points = [];
+        origin = null;
+      }
       const rect = field.getBoundingClientRect();
       const percent = (v) => Math.max(0, Math.min(100, Math.round(v * 100)));
       const x = percent((e.clientX - rect.left) / rect.width),
@@ -695,9 +703,15 @@ function bindPreview(page, key) {
       trace.setAttribute('points', points.join(' '));
     };
     field.onpointerdown = (e) => {
-      points = [];
+      if (!e.isPrimary || e.button !== 0) return;
       field.setPointerCapture(e.pointerId);
-      move(e);
+      if (e.pointerType === 'touch') {
+        origin = {x:e.clientX, y:e.clientY};
+      } else {
+        origin = null;
+        points = [];
+        move(e);
+      }
     };
     field.onpointermove = move;
   }
@@ -708,7 +722,10 @@ function bindPreview(page, key) {
       (100 * (input.value - input.min)) / (input.max - input.min) + '%',
     );
   };
-  all('input[type=range]').forEach(paint);
+  all('input[type=range]').forEach(input => {
+    bindTouchRange(input);
+    paint(input);
+  });
   page.oninput = (e) => {
     if (e.target.type === 'range') paint(e.target);
   };

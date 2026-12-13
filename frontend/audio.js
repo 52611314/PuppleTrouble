@@ -48,7 +48,7 @@ export function scheduleClip(context, target, buffer, region, at) {
   return source;
 }
 
-export async function renderTimeline(buffer, project) {
+export async function renderTimeline(buffer, project, onTracks) {
   const beat = 60 / project.bpm;
   const events = [];
   for (const [trackIndex, track] of project.tracks.entries()) {
@@ -57,17 +57,22 @@ export async function renderTimeline(buffer, project) {
       if (!enabled) continue;
       const region = trackIndex === 0 ? project.pads[track.hits?.[step] ?? track.pad] : null;
       if (trackIndex === 0 && !region) continue;
-      events.push({ at: step * beat, duration: region ? region.end - region.start : 0.22, gain: track.gain, region });
+      events.push({ trackIndex, at: step * beat, duration: region ? region.end - region.start : 0.22, gain: track.gain, region });
     }
   }
   if (!events.length) throw new Error('先开启一个有声音的拍位');
   const last = Math.max(...events.map(event => event.at + event.duration));
   const duration = project.tail ? Math.max(beat * 16, last) : beat * 16;
-  const context = new OfflineAudioContext(1, Math.ceil(duration * exportRate), exportRate);
+  // Preview renders a mono bus per track. Export keeps the original mono path.
+  const count = onTracks ? project.tracks.length : 1;
+  const context = new OfflineAudioContext(count, Math.ceil(duration * exportRate), exportRate);
+  const buses = onTracks && context.createChannelMerger(count);
+  if (buses) buses.connect(context.destination);
   for (const event of events) {
     const gain = context.createGain();
     gain.gain.value = event.gain * 0.75;
-    gain.connect(context.destination);
+    if (buses) gain.connect(buses, 0, event.trackIndex);
+    else gain.connect(context.destination);
     if (event.region) {
       scheduleClip(context, gain, buffer, event.region, event.at);
     } else {
@@ -81,5 +86,14 @@ export async function renderTimeline(buffer, project) {
       oscillator.stop(event.at + event.duration);
     }
   }
-  return context.startRendering();
+  const rendered = await context.startRendering();
+  if (!buses) return rendered;
+  const mix = context.createBuffer(1, rendered.length, exportRate);
+  const samples = mix.getChannelData(0);
+  for (let i = 0; i < count; i++) {
+    const track = rendered.getChannelData(i);
+    for (let frame = 0; frame < samples.length; frame++) samples[frame] += track[frame];
+  }
+  onTracks(rendered);
+  return mix;
 }
