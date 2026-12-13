@@ -1,3 +1,5 @@
+import { bindWorkshops } from './workshops.js';
+
 const pageNames = {
   overview: '工作台',
   recording: '录音与导入',
@@ -21,40 +23,57 @@ export function paintRange(input) {
   input.style.setProperty('--range-level', `${100 * (input.valueAsNumber - min) / (max - min)}%`);
 }
 
-function soundBurst(control, event) {
-  control.getAnimations().find(animation => animation.id === 'strike')?.cancel();
-  control.animate([
-    { scale: '1' }, { scale: '1.09 .90', offset: .24 },
-    { scale: '.96 1.06', offset: .55 }, { scale: '1.02 .98', offset: .8 }, { scale: '1' },
-  ], { id: 'strike', duration: 390, easing: 'ease-out' });
+function soundBurst(control, event, count) {
   const bounds = control.getBoundingClientRect();
-  const x = event.detail ? event.clientX : bounds.left + bounds.width / 2;
-  const y = event.detail ? event.clientY : bounds.top + bounds.height / 2;
   const burst = make('span');
   burst.className = 'sound-burst';
   burst.setAttribute('aria-hidden', 'true');
+  const x = event.detail ? event.clientX : bounds.left + bounds.width / 2;
+  const y = event.detail ? event.clientY : bounds.top + bounds.height / 2;
   burst.style.left = x + 'px';
   burst.style.top = y + 'px';
-  document.body.append(burst);
-  // A fast drum roll can retrigger the effect before the preceding beat settles.
-  const bursts = document.querySelectorAll('.sound-burst');
-  if (bursts.length > 4) bursts[0].remove();
-  for (let i = 0; i < 8; i++) {
+  const host = document.body;
+  const bursts = host.querySelectorAll('.sound-burst');
+  if (bursts.length >= 4) bursts[0].remove();
+  const colors = ['#735199', '#c38cb9', '#fff5d9', '#a18ad1', '#efb1ae'];
+  const paletteStart = Math.floor(Math.random() * colors.length);
+  const drift = (control.matches('.step, .ws-pattern button') ? 8 : 23) * (x < innerWidth / 2 ? 1 : -1);
+  for (let i = 0; i < count; i++) {
     const dot = make('i');
     burst.append(dot);
-    const angle = i * Math.PI / 4;
-    const radius = i % 2 ? 39 : 55;
-    const dx = Math.cos(angle) * radius;
-    const dy = Math.sin(angle) * radius;
+    dot.style.background = colors[(i + paletteStart) % colors.length];
+    const dx = drift + (Math.random() - .5) * count * 11;
+    const rise = 22 + Math.random() * count * 6;
+    const spin = Math.random() * 180 - 90;
     dot.animate([
-      { transform: 'scale(.4)', opacity: 0 },
-      { transform: `translate(${dx * .38}px, ${dy * .38}px) scale(1.2)`, opacity: 1, offset: .22 },
-      { transform: `translate(${dx}px, ${dy}px) scale(.38)`, opacity: 0 },
-    ], { duration: 520, fill: 'forwards', easing: 'ease-out' }).onfinish = () => {
+      { transform: 'scale(.25)', opacity: 0 },
+      { transform: `translate(${dx * .45}px, ${-rise * .8}px) rotate(${spin}deg)`, opacity: 1, offset: .32 },
+      { transform: `translate(${dx * .75}px, ${-rise}px) rotate(${spin * 1.6}deg)`, opacity: .88, offset: .58 },
+      { transform: `translate(${dx}px, ${-rise + 18}px) rotate(${spin * 2}deg) scale(.3)`, opacity: 0 },
+    ], { duration: 320 + Math.random() * 260, easing: 'ease-out' }).onfinish = () => {
       dot.remove();
       if (!burst.childElementCount) burst.remove();
     };
   }
+  host.append(burst);
+}
+
+function pressInk(button, event) {
+  const box = button.getBoundingClientRect();
+  const radius = Math.hypot(box.width, box.height);
+  button.classList.add('ink-host');
+  button.querySelector('.press-ink')?.remove();
+  const ink = make('span');
+  ink.className = 'press-ink';
+  ink.style.width = ink.style.height = radius * 2 + 'px';
+  ink.style.left = event.clientX - box.left - radius + 'px';
+  ink.style.top = event.clientY - box.top - radius + 'px';
+  button.append(ink);
+  ink.animate([{transform:'scale(0)',opacity:.18}, {transform:'scale(1)',opacity:0}],
+    {duration:380,easing:'cubic-bezier(.2,0,0,1)'}).onfinish = () => {
+    ink.remove();
+    if (!button.querySelector('.press-ink')) button.classList.remove('ink-host');
+  };
 }
 
 export function bindStudioUi(status, drawWave) {
@@ -82,19 +101,30 @@ export function bindStudioUi(status, drawWave) {
       return;
     }
     const collapsed = !document.body.classList.contains('compact-rail');
+    const oldWidth = nav.offsetWidth;
     setRail(collapsed);
+    // Commit the new width once; animating margins would resize the waveform and EQ every frame.
+    if (!reducedMotion.matches) {
+      const shift = oldWidth - nav.offsetWidth;
+      const main = app.querySelector('main');
+      const timing = { id: 'rail-change', duration: 180, easing: 'cubic-bezier(.2,0,0,1)' };
+      for (const element of [nav, main]) {
+        element.getAnimations().find(a => a.id === timing.id)?.cancel();
+      }
+      main.animate([{ translate: shift + 'px' }, { translate: '0px' }], timing);
+      if (!collapsed) nav.animate([{ clipPath: `inset(0 ${-shift}px 0 0)` }, { clipPath: 'inset(0)' }], timing);
+    }
     try { localStorage.setItem('studio.compactRail', String(collapsed)); } catch { /* Optional preference. */ }
   });
 
   function moveIndicator(animate = false) {
     const link = rail.querySelector('[aria-current=page]');
     if (!link) return;
-    const from = indicator.getBoundingClientRect().top;
     const top = link.offsetTop + 'px';
     if (indicator.style.top === top) return;
+    const dy = animate ? indicator.getBoundingClientRect().top - link.getBoundingClientRect().top : 0;
     indicator.getAnimations().forEach(animation => animation.cancel());
     indicator.style.top = top;
-    const dy = from - link.getBoundingClientRect().top;
     if (animate && !reducedMotion.matches && dy) {
       indicator.animate([
         { transform: `translateY(${dy}px)` },
@@ -166,25 +196,36 @@ export function bindStudioUi(status, drawWave) {
     if (event.key === 'Escape' && nav.dataset.open === 'true') setMenu(false, 'restore');
   });
 
+  const workshops = bindWorkshops(pageNames);
+  let visible = document.querySelector('[data-page]:not([hidden])');
   function showPage(focus = false) {
-    const hash = location.hash.slice(1);
+    const [hash, name] = location.hash.slice(1).split('/');
     const route = Object.hasOwn(pageNames, hash) ? hash : 'overview';
-    const active = document.querySelector(`[data-page="${route}"]`);
-    if (route !== 'samples' && segmentSheet.open) segmentSheet.close();
+    const detail = workshops(route, name);
+    const active = detail || document.querySelector(`[data-page="${route}"]`);
+    if (segmentSheet.open) segmentSheet.close();
     document.body.dataset.route = route;
-    for (const page of document.querySelectorAll('[data-page]')) page.hidden = page !== active;
+    if (visible !== active) {
+      if (detail) active.dataset.direction = 'forward';
+      else if (visible.classList.contains('workshop')) active.dataset.direction = 'back';
+      else delete active.dataset.direction;
+      visible.hidden = true;
+      active.hidden = false;
+      visible = active;
+    }
     for (const link of document.querySelectorAll('a[data-route]')) {
       if (link.hash === `#${route}`) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
-    moveIndicator(focus);
-    $('crumb').textContent = pageNames[route];
-    const sourceRoute = ['recording', 'samples'].includes(route) ? route : 'overview';
-    movePanel('source-panel', `${sourceRoute}-source`);
-    $('wave').setAttribute('aria-label', route === 'samples' ? '原声波形，拖动选择片段，或使用下方的起点和终点输入框' : '原声波形');
-    drawWave();
-    movePanel('timeline-panel', route === 'arrangement' ? 'arrangement-timeline' : 'overview-timeline');
+    $('crumb').textContent = pageNames[route] + (detail ? ' / ' + detail.querySelector('h1').textContent : '');
+    if (!detail && ['recording', 'samples'].includes(route)) {
+      movePanel('source-panel', `${route}-source`);
+      $('wave').setAttribute('aria-label', route === 'samples' ? '原声波形，拖动选择片段，或使用下方的起点和终点输入框' : '原声波形');
+      drawWave();
+    }
+    if (route === 'arrangement') movePanel('timeline-panel', 'arrangement-timeline');
     setMenu(false);
+    moveIndicator(focus);
     if (focus) {
       window.scrollTo(0, 0);
       const heading = active.querySelector('h1');
@@ -207,14 +248,26 @@ export function bindStudioUi(status, drawWave) {
     ], { duration: 310, easing: 'cubic-bezier(.2, 0, 0, 1)' });
   }
 
+  document.addEventListener('pointerdown', event => {
+    const target = event.target.closest('button:is(.primary,.tonal,.ws-listen):enabled');
+    if (target && !reducedMotion.matches && event.button === 0) pressInk(target, event);
+  }, { passive: true });
+
   document.addEventListener('click', event => {
-    const struck = event.target.closest('.hit:enabled, #tap-beat, #platter:enabled, #rail-toggle');
-    if (struck && !reducedMotion.matches) soundBurst(struck, event);
+    const target = event.target.closest('button:enabled');
+    if (target && !reducedMotion.matches) {
+      if (target.matches('.hit, #tap-beat, #platter, .ws-generate, .ws-tap, .ws-keys button')) {
+        soundBurst(target, event, 10);
+      } else if (target.matches('.step[aria-pressed=true], .ws-pattern button[aria-pressed=true]')) {
+        soundBurst(target, event, 4);
+      }
+    }
     const link = event.target.closest('a[href^="#"]');
     if (link && link.hash === location.hash && nav.dataset.open === 'true') setMenu(false, 'restore');
     const current = event.target.closest('button');
     if (!current) return;
     if (current.dataset.tab) {
+      if (current.getAttribute('aria-pressed') === 'true') return;
       const group = current.closest('[role=group]');
       const previous = group.querySelector('[aria-pressed=true]');
       for (const tab of group.querySelectorAll('[data-tab]')) {
@@ -229,9 +282,12 @@ export function bindStudioUi(status, drawWave) {
         group.getAnimations({ subtree: true }).filter(a => a.id === 'tab-slide').forEach(a => a.cancel());
         current.animate([
           { transform: `translate(${dx}px, ${from.top - to.top}px) scaleX(${from.width / to.width})` },
-          { transform: `translateX(${-Math.sign(dx) * 3}px) scale(1.08, .94)`, offset: .72 },
           { transform: 'none' },
-        ], { id: 'tab-slide', pseudoElement: '::before', duration: 350, easing: 'cubic-bezier(.22,.68,.26,1)' });
+        ], { id: 'tab-slide', pseudoElement: '::before', duration: 250, easing: 'cubic-bezier(.2,0,0,1)' });
+        $(current.dataset.tab).animate([
+          { opacity: .3, transform: `translateX(${-Math.sign(dx) * 16}px)` },
+          { opacity: 1, transform: 'none' },
+        ], { duration: 220, easing: 'cubic-bezier(.2,0,0,1)' });
       }
     }
     if (current.dataset.dialog === 'analysis') openFrom($('analysis-dialog'), current);

@@ -97,7 +97,16 @@ function selectionTime(time, round) {
 
 // Cache the full recording at display resolution while the selection moves.
 let waveformCache;
+let pendingWave;
 function drawWave() {
+  if (pendingWave) return;
+  pendingWave = requestAnimationFrame(() => {
+    pendingWave = null;
+    renderWave();
+  });
+}
+
+function renderWave() {
   const canvas = ui.wave;
   const brush = canvas.getContext('2d');
   const width = canvas.clientWidth;
@@ -114,6 +123,8 @@ function drawWave() {
   ui['clip-name'].textContent = project.candidates[selected]?.label ?? '手动选区';
   ui['clip-length'].textContent = valid ? `${(Math.min(buffer.duration, end) - start).toFixed(2)} 秒` : '未选择';
   if (!width || !height) return;
+  const signature = [width, height, scale, showSelection, start, end].join('/');
+  if (waveformCache?.buffer === buffer && waveformCache.signature === signature) return;
   if (canvas.width !== Math.round(width * scale)) canvas.width = Math.round(width * scale);
   if (canvas.height !== Math.round(height * scale)) canvas.height = Math.round(height * scale);
   brush.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
@@ -122,9 +133,10 @@ function drawWave() {
   if (waveformCache?.buffer !== buffer || waveformCache.peaks.length !== columns) {
     waveformCache = { buffer, peaks: samplePeaks({ start: 0, end: buffer.duration }, columns) };
   }
+  waveformCache.signature = signature;
   const selectedColor = studioColor('--selection-ink');
   if (showSelection) {
-    brush.fillStyle = '#e0d5f9';
+    brush.fillStyle = '#ded0ee';
     brush.fillRect(fromSelection, 0, toSelection - fromSelection, height);
   }
   brush.lineWidth = 1;
@@ -147,11 +159,11 @@ function drawWave() {
   drawBars(brush, { left: 0, width, center: height / 2, height: height - 18 },
     waveformCache.peaks, showSelection ? x => x >= fromSelection && x < toSelection ? selectedColor : ink : null);
   if (showSelection) {
-    brush.fillStyle = selectedColor;
+    brush.fillStyle = '#64477f';
     for (const edge of [fromSelection, toSelection]) {
       const x = Math.min(width - 2, edge);
       brush.fillRect(x, 0, 2, height);
-      const grip = Math.max(0, Math.min(width - 11, x - 4.5));
+      const grip = Math.max(2, Math.min(width - 13, x - 4.5));
       brush.beginPath();
       brush.roundRect(grip, height / 2 - 18, 11, 36, 5);
       brush.fill();
@@ -162,16 +174,37 @@ function drawWave() {
   }
 }
 
+// Reuse exact maxima for full blocks when the rail or viewport changes width.
+const blockSize = 128;
+const peakBlocks = new WeakMap();
 function samplePeaks(region, columns) {
   const samples = buffer.getChannelData(0);
   const first = Math.min(samples.length - 1, Math.max(0, Math.floor(region.start * buffer.sampleRate)));
   const last = Math.max(first + 1, Math.min(samples.length, Math.ceil(region.end * buffer.sampleRate)));
   const peaks = new Float32Array(columns);
+  let blocks = peakBlocks.get(buffer);
+  if (!blocks && (last - first) / columns >= blockSize) {
+    blocks = new Float32Array(Math.floor(samples.length / blockSize));
+    for (let n = 0; n < blocks.length; n++) {
+      let peak = 0;
+      for (let i = n * blockSize; i < (n + 1) * blockSize; i++) peak = Math.max(peak, Math.abs(samples[i]));
+      blocks[n] = peak;
+    }
+    peakBlocks.set(buffer, blocks);
+  }
   for (let column = 0; column < columns; column++) {
     const start = first + Math.floor(column / columns * (last - first));
     const end = first + Math.ceil((column + 1) / columns * (last - first));
     let peak = 0;
-    for (let frame = start; frame < end; frame++) peak = Math.max(peak, Math.abs(samples[frame]));
+    let frame = start;
+    if (blocks) {
+      while (frame < end && frame % blockSize) peak = Math.max(peak, Math.abs(samples[frame++]));
+      while (frame + blockSize <= end) {
+        peak = Math.max(peak, blocks[frame / blockSize]);
+        frame += blockSize;
+      }
+    }
+    while (frame < end) peak = Math.max(peak, Math.abs(samples[frame++]));
     peaks[column] = Math.sqrt(peak);
   }
   return peaks;
