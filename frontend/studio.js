@@ -95,11 +95,14 @@ function selectionTime(time, round) {
   return (round(time * 100) / 100).toFixed(2);
 }
 
+// Cache the full recording at display resolution while the selection moves.
+let waveformCache;
 function drawWave() {
   const canvas = ui.wave;
   const brush = canvas.getContext('2d');
-  const { width, height } = canvas;
-  brush.clearRect(0, 0, width, height);
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const scale = window.devicePixelRatio || 1;
   if (!buffer) return;
   const start = ui.start.valueAsNumber;
   const end = ui.end.valueAsNumber;
@@ -110,28 +113,39 @@ function drawWave() {
   ui['wave-selection'].textContent = valid ? `${start.toFixed(2)}–${end.toFixed(2)} s` : '未选择片段';
   ui['clip-name'].textContent = project.candidates[selected]?.label ?? '手动选区';
   ui['clip-length'].textContent = valid ? `${(Math.min(buffer.duration, end) - start).toFixed(2)} 秒` : '未选择';
-  brush.strokeStyle = studioColor('--grid');
-  brush.lineWidth = 1;
-  brush.beginPath();
-  for (let beat = 0; beat <= 8; beat++) {
-    const x = beat * width / 8;
-    brush.moveTo(x, 0);
-    brush.lineTo(x, height);
+  if (!width || !height) return;
+  if (canvas.width !== Math.round(width * scale)) canvas.width = Math.round(width * scale);
+  if (canvas.height !== Math.round(height * scale)) canvas.height = Math.round(height * scale);
+  brush.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+  brush.clearRect(0, 0, width, height);
+  const columns = Math.max(1, Math.floor(width / 3.25));
+  if (waveformCache?.buffer !== buffer || waveformCache.peaks.length !== columns) {
+    waveformCache = { buffer, peaks: samplePeaks({ start: 0, end: buffer.duration }, columns) };
   }
-  for (const y of [height * .25, height * .5, height * .75]) {
-    brush.moveTo(0, y);
-    brush.lineTo(width, y);
-  }
-  brush.stroke();
+  const selectedColor = studioColor('--selection-ink');
   if (showSelection) {
-    brush.fillStyle = studioColor('--selection');
+    brush.fillStyle = '#e0d5f9';
     brush.fillRect(fromSelection, 0, toSelection - fromSelection, height);
   }
-  const baseColor = studioColor('--wave-ink');
-  const selectedColor = studioColor('--selection-ink');
-  brush.fillStyle = baseColor;
-  drawBars(brush, { left: 0, width, center: height / 2, height, columns: Math.floor(width / 4) },
-    { start: 0, end: buffer.duration }, showSelection ? x => x >= fromSelection && x < toSelection ? selectedColor : baseColor : null);
+  brush.lineWidth = 1;
+  for (let tick = 1; tick < 16; tick++) {
+    const x = width * tick / 16;
+    brush.fillStyle = tick % 4 ? '#cec1e1' : '#ac9ac6';
+    brush.fillRect(x, 0, 1, tick % 4 ? 5 : 10);
+    if (tick % 4 === 0) {
+      brush.fillStyle = '#6f548c1a';
+      brush.fillRect(x, 10, 1, height - 10);
+    }
+  }
+  brush.fillStyle = '#68528844';
+  brush.fillRect(0, height / 2, width, 1);
+  const ink = brush.createLinearGradient(0, 0, 0, height);
+  ink.addColorStop(0, '#ad94d6');
+  ink.addColorStop(.5, '#685192');
+  ink.addColorStop(1, '#ad94d6');
+  brush.fillStyle = ink;
+  drawBars(brush, { left: 0, width, center: height / 2, height: height - 18 },
+    waveformCache.peaks, showSelection ? x => x >= fromSelection && x < toSelection ? selectedColor : ink : null);
   if (showSelection) {
     brush.fillStyle = selectedColor;
     for (const edge of [fromSelection, toSelection]) {
@@ -141,24 +155,38 @@ function drawWave() {
       brush.beginPath();
       brush.roundRect(grip, height / 2 - 18, 11, 36, 5);
       brush.fill();
+      brush.fillStyle = '#fff';
+      brush.fillRect(grip + 5, height / 2 - 7, 1.5, 14);
+      brush.fillStyle = selectedColor;
     }
   }
 }
 
-function drawBars(brush, bounds, region, colorAt = null) {
+function samplePeaks(region, columns) {
   const samples = buffer.getChannelData(0);
   const first = Math.min(samples.length - 1, Math.max(0, Math.floor(region.start * buffer.sampleRate)));
   const last = Math.max(first + 1, Math.min(samples.length, Math.ceil(region.end * buffer.sampleRate)));
-  const stride = bounds.width / bounds.columns;
-  for (let column = 0; column < bounds.columns; column++) {
-    const start = first + Math.floor(column / bounds.columns * (last - first));
-    const end = first + Math.ceil((column + 1) / bounds.columns * (last - first));
+  const peaks = new Float32Array(columns);
+  for (let column = 0; column < columns; column++) {
+    const start = first + Math.floor(column / columns * (last - first));
+    const end = first + Math.ceil((column + 1) / columns * (last - first));
     let peak = 0;
-    for (let frame = start; frame < end; frame += 5) peak = Math.max(peak, Math.abs(samples[frame]));
-    const height = Math.max(bounds.height * .018, Math.sqrt(peak) * bounds.height * .45);
-    const x = bounds.left + column * stride;
+    for (let frame = start; frame < end; frame++) peak = Math.max(peak, Math.abs(samples[frame]));
+    peaks[column] = Math.sqrt(peak);
+  }
+  return peaks;
+}
+
+function drawBars(brush, bounds, peaks, colorAt = null) {
+  const stride = bounds.width / peaks.length;
+  const bar = stride * .66;
+  for (const [column, peak] of peaks.entries()) {
+    const height = Math.max(bar, peak * bounds.height * .9);
+    const x = bounds.left + (column + .5) * stride;
     if (colorAt) brush.fillStyle = colorAt(x);
-    brush.fillRect(x, bounds.center - height, stride * .63, height * 2);
+    brush.beginPath();
+    brush.roundRect(x - bar / 2, bounds.center - height / 2, bar, height, bar / 2);
+    brush.fill();
   }
 }
 
@@ -167,18 +195,18 @@ function drawIntroWave() {
   const brush = canvas.getContext('2d');
   brush.clearRect(0, 0, canvas.width, canvas.height);
   brush.fillStyle = studioColor('--on-deep');
-  drawBars(brush, { left: 8, width: 624, center: 125, height: 142, columns: 77 }, { start: 0, end: buffer.duration });
+  drawBars(brush, { left: 8, width: 624, center: 125, height: 142 }, samplePeaks({ start: 0, end: buffer.duration }, 77));
 }
 
 function sampleWave(region, color = '--violet') {
   const canvas = create('canvas');
   canvas.className = 'mini-wave';
-  canvas.width = 112;
-  canvas.height = 38;
+  canvas.width = 448;
+  canvas.height = 152;
   canvas.setAttribute('aria-hidden', 'true');
   const brush = canvas.getContext('2d');
   brush.fillStyle = studioColor(color);
-  drawBars(brush, { left: 0, width: canvas.width, center: 19, height: 38, columns: 22 }, region);
+  drawBars(brush, { left: 0, width: canvas.width, center: 76, height: 152 }, samplePeaks(region, 28));
   return canvas;
 }
 
@@ -227,9 +255,10 @@ function renderPads() {
     play.setAttribute('aria-label', `演奏鼓垫 ${name}`);
     play.append(create('strong', name));
     if (region) play.append(sampleWave(region, index === 0 ? '--on-deep' : '--violet-ink'));
-    play.append(create('small', region ? '▷ 触发采样' : '等待采样'));
+    play.append(create('small', region ? (region.end - region.start).toFixed(2) + ' 秒' : '等待采样'));
     play.disabled = !region;
-    const source = create('small', region ? `${asset.name} · ${region.start.toFixed(2)}–${region.end.toFixed(2)} 秒` : '空键位');
+    const source = create('small', region ? asset.name : '空键位');
+    if (region) source.append(create('span', `${region.start.toFixed(2)}–${region.end.toFixed(2)} 秒`));
     const bind = button(`分配到 ${name}`, () => action(() => {
       if (take) throw new Error('请先结束演奏录入');
       project.pads[index] = { ...range() };
@@ -389,6 +418,7 @@ async function loadAsset(blob, name, savedProject) {
   catch { throw new Error('无法读取这段音频，请尝试 WAV 或设备支持的格式'); }
   if (decoded.duration < 0.01 || decoded.duration > 60) throw new Error('请选择 0.01–60 秒的音频');
   stopPlayback();
+  waveformCache = null;
   buffer = decoded;
   asset = { blob, name };
   project = savedProject ?? initialProject(ui.project.value.trim() || '声音练习');
@@ -779,7 +809,7 @@ ui.wave.addEventListener('pointerdown', event => {
   const anchor = wavePosition(event);
   const start = ui.start.valueAsNumber;
   const end = ui.end.valueAsNumber;
-  const tolerance = 10 * buffer.duration / ui.wave.getBoundingClientRect().width;
+  const tolerance = (event.pointerType === 'touch' ? 18 : 10) * buffer.duration / ui.wave.getBoundingClientRect().width;
   const startDistance = Math.abs(anchor - start);
   const endDistance = Math.abs(anchor - end);
   let edge = null;
@@ -802,6 +832,8 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
 }
 window.addEventListener('pagehide', () => { stopRecording(); stopPlayback(); finishTake(); });
 bindStudioUi(status, drawWave);
+new ResizeObserver(drawWave).observe(ui.wave);
+window.addEventListener('resize', drawWave);
 action(async () => {
   await loadAsset(demoWav(), '合成杯声示例.wav');
   await refreshVersions();

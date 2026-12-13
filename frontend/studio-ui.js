@@ -142,6 +142,13 @@ export function bindStudioUi(status, drawWave) {
   $('open-segments').addEventListener('click', () => {
     $('sheet-status').hidden = true;
     segmentSheet.showModal();
+    requestAnimationFrame(() => {
+      if (!segmentSheet.open) return;
+      const wave = $('wave').getBoundingClientRect();
+      const available = window.innerHeight - segmentSheet.offsetHeight;
+      const top = Math.max(document.querySelector('.topbar').offsetHeight + 8, available - wave.height - 16);
+      if (wave.bottom > available || wave.top < 0) window.scrollBy(0, wave.top - top);
+    });
   });
   segmentSheet.addEventListener('click', event => {
     if (event.target !== segmentSheet) return;
